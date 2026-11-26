@@ -1,0 +1,166 @@
+﻿<?xml version="1.0" encoding="UTF-8" ?>
+<Page x:Class="GBeam.Windows.Views.StreamPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer Padding="36,24,36,24" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12" HorizontalAlignment="Stretch" MaxWidth="900">
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <Border Style="{StaticResource PageIconTileStyle}">
+                    <FontIcon Glyph="&#xE9E9;" Style="{StaticResource PageIconGlyphStyle}" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock x:Uid="StreamTitle" Text="Streaming" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="DisplayText" Text="" TextWrapping="Wrap" Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,8,0,4">
+                <FontIcon Glyph="&#xE7F4;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock x:Uid="PictureSection" Grid.Column="1" Text="PICTURE" Style="{StaticResource SectionHeaderTextStyle}" />
+            </Grid>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE740;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="ResolutionTitle" Text="Resolution" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="ResolutionDesc" Text="What the other computer renders and sends. Lower is lighter for it and for the network." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="ResolutionCombo" Grid.Column="2" Width="200" SelectionChanged="Combo_Changed">
+                        <ComboBoxItem x:Uid="ResolutionDisplay" Content="This display" Tag="0x0" />
+                        <ComboBoxItem Content="1280 x 720" Tag="1280x720" />
+                        <ComboBoxItem Content="1920 x 1080" Tag="1920x1080" />
+                        <ComboBoxItem Content="2560 x 1440" Tag="2560x1440" />
+                        <ComboBoxItem Content="3840 x 2160" Tag="3840x2160" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE916;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="FpsTitle" Text="Frame rate" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="FpsDesc" Text="Matching this display avoids the judder of 60 frames on a 120 Hz screen." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="FpsCombo" Grid.Column="2" Width="200" SelectionChanged="Combo_Changed">
+                        <ComboBoxItem x:Uid="FpsDisplay" Content="Match this display" Tag="0" />
+                        <ComboBoxItem Content="30" Tag="30" />
+                        <ComboBoxItem Content="60" Tag="60" />
+                        <ComboBoxItem Content="90" Tag="90" />
+                        <ComboBoxItem Content="120" Tag="120" />
+                        <ComboBoxItem Content="144" Tag="144" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xEC4A;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="BitrateTitle" Text="Bitrate" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="BitrateDesc" Text="More is sharper in motion. On a wired network 30 to 80 Mbps is comfortable." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <TextBlock x:Name="BitrateText" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <Slider x:Name="BitrateSlider" Grid.Column="3" Width="180" Minimum="5" Maximum="150" StepFrequency="5" ValueChanged="Bitrate_Changed" />
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE8B2;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="CodecTitle" Text="Video format" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="CodecDesc" Text="Automatic picks HEVC when the other computer has it, and H.264 otherwise." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="CodecCombo" Grid.Column="2" Width="200" SelectionChanged="Combo_Changed">
+                        <ComboBoxItem x:Uid="CodecAuto" Content="Automatic" Tag="auto" />
+                        <ComboBoxItem Content="H.264" Tag="h264" />
+                        <ComboBoxItem Content="HEVC" Tag="hevc" />
+                        <ComboBoxItem Content="AV1" Tag="av1" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE9A9;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="VsrTitle" Text="NVIDIA RTX Video Super Resolution" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="VsrDesc" Text="Sharpens a stream smaller than this display. Needs an RTX card here and Super Resolution turned on in the NVIDIA app; the driver decides which programs get it." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="VsrSwitch" Grid.Column="2" Toggled="Toggle_Changed" OnContent="" OffContent="" MinWidth="0" />
+                </Grid>
+            </Border>
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,16,0,4">
+                <FontIcon Glyph="&#xE916;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock x:Uid="LatencySection" Grid.Column="1" Text="LATENCY" Style="{StaticResource SectionHeaderTextStyle}" />
+            </Grid>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE945;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="PresentTitle" Text="When frames are shown" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="PresentDesc" Text="Lowest latency shows each frame the moment it is ready, with variable refresh if the display has it. V-Sync waits for the display: no tearing, a little slower." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="PresentCombo" Grid.Column="2" Width="200" SelectionChanged="Combo_Changed">
+                        <ComboBoxItem x:Uid="PresentImmediate" Content="Lowest latency" Tag="immediate" />
+                        <ComboBoxItem Content="V-Sync" Tag="vsync" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE9D9;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="StatsTitle" Text="Statistics on screen" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="StatsDesc" Text="Shows frame rate, delays and frame pacing over the stream. Ctrl+Alt+Shift+S toggles it while streaming." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="StatsSwitch" Grid.Column="2" Toggled="Toggle_Changed" OnContent="" OffContent="" MinWidth="0" />
+                </Grid>
+            </Border>
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,16,0,4">
+                <FontIcon Glyph="&#xE767;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock x:Uid="SoundSection" Grid.Column="1" Text="SOUND AND WINDOW" Style="{StaticResource SectionHeaderTextStyle}" />
+            </Grid>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE767;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="AudioTitle" Text="Play sound on this PC" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="AudioDesc" Text="The other computer goes quiet while you stream." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="AudioSwitch" Grid.Column="2" Toggled="Toggle_Changed" OnContent="" OffContent="" MinWidth="0" />
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE740;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="FullscreenTitle" Text="Full screen" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="FullscreenDesc" Text="Covers the display this window is on. Off opens the stream in a window." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="FullscreenSwitch" Grid.Column="2" Toggled="Toggle_Changed" OnContent="" OffContent="" MinWidth="0" />
+                </Grid>
+            </Border>
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,16,0,4">
+                <FontIcon Glyph="&#xE9D9;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock x:Uid="RecordingSection" Grid.Column="1" Text="SESSION RECORDINGS" Style="{StaticResource SectionHeaderTextStyle}" />
+            </Grid>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE7C3;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="RecordingTitle" Text="Save every session" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="RecordingDesc" Text="Keeps a folder per stream with its log, a summary and one line per frame (timings only, never the picture or what you type), to find out afterwards where a stutter came from." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <Button x:Uid="RecordingOpen" Grid.Column="2" Style="{StaticResource Action}" Content="Open folder" VerticalAlignment="Center" Click="OpenRecordings_Click" />
+                    <ToggleSwitch x:Name="RecordingSwitch" Grid.Column="3" Toggled="Toggle_Changed" OnContent="" OffContent="" MinWidth="0" />
+                </Grid>
+            </Border>
+
+            <Border Height="32" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

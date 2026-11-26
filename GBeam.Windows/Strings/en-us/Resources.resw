@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="NavHosts.Content" xml:space="preserve"><value>Computers</value></data>
+  <data name="NavStream.Content" xml:space="preserve"><value>Streaming</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="HostsTitle.Text" xml:space="preserve"><value>Computers</value></data>
+  <data name="HostsSubtitle.Text" xml:space="preserve"><value>Pick a computer to see its games and start streaming</value></data>
+  <data name="HostsRefresh.Text" xml:space="preserve"><value>Refresh</value></data>
+  <data name="HostsImport.Text" xml:space="preserve"><value>Import from Moonlight</value></data>
+  <data name="HostsSection.Text" xml:space="preserve"><value>YOUR COMPUTERS</value></data>
+  <data name="HostsEmptyTitle.Text" xml:space="preserve"><value>No computers yet</value></data>
+  <data name="HostsEmptyBody.Text" xml:space="preserve"><value>Choose Add computer and type the address of a PC running Sunshine, Apollo or Vibepollo. Computers already paired in Moonlight on this PC come in with Import from Moonlight.</value></data>
+  <data name="HostChecking" xml:space="preserve"><value>Checking…</value></data>
+  <data name="HostOnline" xml:space="preserve"><value>Online</value></data>
+  <data name="HostBusy" xml:space="preserve"><value>Streaming</value></data>
+  <data name="HostOffline" xml:space="preserve"><value>Offline</value></data>
+  <data name="HostNotPaired" xml:space="preserve"><value>Not paired</value></data>
+  <data name="HostNoIdentity" xml:space="preserve"><value>Import needed</value></data>
+  <data name="HostOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="HostRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="ImportDone" xml:space="preserve"><value>{0} computer(s) brought in from Moonlight.</value></data>
+  <data name="ImportNothing" xml:space="preserve"><value>Nothing new in Moonlight.</value></data>
+  <data name="RemoveAskTitle" xml:space="preserve"><value>Remove {0}?</value></data>
+  <data name="RemoveAskBody" xml:space="preserve"><value>It only leaves this list. It stays paired, and Import from Moonlight brings it back.</value></data>
+  <data name="HostsAdd.Text" xml:space="preserve"><value>Add computer</value></data>
+  <data name="HostPair" xml:space="preserve"><value>Pair</value></data>
+  <data name="AddTitle" xml:space="preserve"><value>Add a computer</value></data>
+  <data name="AddBody" xml:space="preserve"><value>Type the address of a PC running Sunshine, Apollo or Vibepollo. Add :port if it does not use the usual one.</value></data>
+  <data name="AddConfirm" xml:space="preserve"><value>Add</value></data>
+  <data name="AddFailed" xml:space="preserve"><value>No answer from {0}: {1}</value></data>
+  <data name="PairTitle" xml:space="preserve"><value>Pair with {0}</value></data>
+  <data name="PairBody" xml:space="preserve"><value>Type this code on {0} to let this PC stream from it.</value></data>
+  <data name="PairWhere" xml:space="preserve"><value>On that computer, open the host's web page and choose PIN: {0}</value></data>
+  <data name="PairWaiting" xml:space="preserve"><value>Waiting for the code to be entered…</value></data>
+  <data name="PairDone" xml:space="preserve"><value>Paired with {0}.</value></data>
+  <data name="PairWrongPin" xml:space="preserve"><value>The code typed on the other computer did not match. Try again.</value></data>
+  <data name="PairBusy" xml:space="preserve"><value>That computer is already in the middle of pairing. Wait a moment and try again.</value></data>
+  <data name="PairFailed" xml:space="preserve"><value>Pairing did not finish: {0}</value></data>
+  <data name="RecordingSection.Text" xml:space="preserve"><value>SESSION RECORDINGS</value></data>
+  <data name="RecordingTitle.Text" xml:space="preserve"><value>Save every session</value></data>
+  <data name="RecordingDesc.Text" xml:space="preserve"><value>Keeps a folder per stream with its log, a summary and one line per frame (timings only, never the picture or what you type), to find out afterwards where a stutter came from.</value></data>
+  <data name="RecordingOpen.Content" xml:space="preserve"><value>Open folder</value></data>
+  <data name="ReportFolder.Content" xml:space="preserve"><value>Open this session's recording</value></data>
+  <data name="AppsQuit.Text" xml:space="preserve"><value>Quit running app</value></data>
+  <data name="AppsSection.Text" xml:space="preserve"><value>GAMES AND APPS</value></data>
+  <data name="AppRunning" xml:space="preserve"><value>Running</value></data>
+  <data name="AppsHostReady" xml:space="preserve"><value>Ready · {0}</value></data>
+  <data name="AppsHostBusy" xml:space="preserve"><value>Running {0}</value></data>
+  <data name="AppsUnknownApp" xml:space="preserve"><value>another app</value></data>
+  <data name="AppsLoadFailed" xml:space="preserve"><value>Could not read this computer's apps: {0}</value></data>
+  <data name="StreamAlreadyOpen" xml:space="preserve"><value>A stream is already open. End it first.</value></data>
+  <data name="StreamFailed" xml:space="preserve"><value>The stream could not start: {0}</value></data>
+  <data name="QuitFailed" xml:space="preserve"><value>Could not quit the app: {0}</value></data>
+  <data name="SwitchAskTitle" xml:space="preserve"><value>Quit {0}?</value></data>
+  <data name="SwitchAskBody" xml:space="preserve"><value>{0} is open on that computer. Starting {1} quits it, and unsaved progress is lost.</value></data>
+  <data name="SwitchConfirm" xml:space="preserve"><value>Quit and start</value></data>
+  <data name="LiveHint.Text" xml:space="preserve"><value>Ctrl+Alt+Shift+Q ends the stream · Z frees the mouse · S shows statistics</value></data>
+  <data name="LiveStop.Content" xml:space="preserve"><value>End stream</value></data>
+  <data name="LiveStarting" xml:space="preserve"><value>Starting {0}…</value></data>
+  <data name="LiveTitle" xml:space="preserve"><value>Streaming · {0}</value></data>
+  <data name="MetricFps" xml:space="preserve"><value>Frames per second</value></data>
+  <data name="MetricHost" xml:space="preserve"><value>Other computer</value></data>
+  <data name="MetricNetwork" xml:space="preserve"><value>Network</value></data>
+  <data name="MetricDecode" xml:space="preserve"><value>Decoding</value></data>
+  <data name="MetricRender" xml:space="preserve"><value>Showing</value></data>
+  <data name="MetricPacing" xml:space="preserve"><value>Frame pacing</value></data>
+  <data name="MetricBitrate" xml:space="preserve"><value>Bitrate</value></data>
+  <data name="MetricLost" xml:space="preserve"><value>Frames lost</value></data>
+  <data name="MetricThisPc" xml:space="preserve"><value>This PC, average</value></data>
+  <data name="MetricThisPcWorst" xml:space="preserve"><value>This PC, worst 1 %</value></data>
+  <data name="ReportTitle" xml:space="preserve"><value>Last stream · {0}</value></data>
+  <data name="ReportNoVideo" xml:space="preserve"><value>It ended before showing a picture (code {0}).</value></data>
+  <data name="AdviceNoTraffic" xml:space="preserve"><value>The other computer accepted the session but sent no video. This happens when a stream starts right after another ended; wait a few seconds and try again. If it keeps happening, a firewall is blocking UDP 47998 to 48010.</value></data>
+  <data name="AdviceStartFailed" xml:space="preserve"><value>The connection could not be set up. Check that the other computer is on and that the video format you chose is one it has.</value></data>
+  <data name="AdviceLog" xml:space="preserve"><value>Details: {0}</value></data>
+  <data name="AdviceEndedWithError" xml:space="preserve"><value>The stream was cut off (code {0}).</value></data>
+  <data name="AdviceNetwork" xml:space="preserve"><value>The network lost {0} frames. On a cable that points to a bad cable, port or switch; on Wi-Fi, to interference.</value></data>
+  <data name="AdviceHostFps" xml:space="preserve"><value>The other computer sent {0} of {1} frames per second. The network and this PC kept up: the game there is not reaching that rate. Lower its graphics settings, or pick a frame rate it can hold. (On a still desktop this is normal: only what changes is sent.)</value></data>
+  <data name="AdvicePacing" xml:space="preserve"><value>Frames arrived unevenly: 1 % came more than {0} ms apart, when {1} ms is the target. That is the other computer rendering in bursts, not the network.</value></data>
+  <data name="AdviceClient" xml:space="preserve"><value>This PC took up to {0} ms to show some frames. Something else was using its graphics card.</value></data>
+  <data name="AdviceSmooth" xml:space="preserve"><value>Smooth: the other computer, the network and this PC all kept up.</value></data>
+  <data name="StreamTitle.Text" xml:space="preserve"><value>Streaming</value></data>
+  <data name="StreamSubtitle" xml:space="preserve"><value>This display is {0} x {1} at {2} Hz</value></data>
+  <data name="PictureSection.Text" xml:space="preserve"><value>PICTURE</value></data>
+  <data name="ResolutionTitle.Text" xml:space="preserve"><value>Resolution</value></data>
+  <data name="ResolutionDesc.Text" xml:space="preserve"><value>What the other computer renders and sends. Lower is lighter for it and for the network.</value></data>
+  <data name="ResolutionDisplay.Content" xml:space="preserve"><value>This display</value></data>
+  <data name="FpsTitle.Text" xml:space="preserve"><value>Frame rate</value></data>
+  <data name="FpsDesc.Text" xml:space="preserve"><value>Matching this display avoids the judder of 60 frames on a 120 Hz screen.</value></data>
+  <data name="FpsDisplay.Content" xml:space="preserve"><value>Match this display</value></data>
+  <data name="BitrateTitle.Text" xml:space="preserve"><value>Bitrate</value></data>
+  <data name="BitrateDesc.Text" xml:space="preserve"><value>More is sharper in motion. On a wired network 30 to 80 Mbps is comfortable.</value></data>
+  <data name="CodecTitle.Text" xml:space="preserve"><value>Video format</value></data>
+  <data name="CodecDesc.Text" xml:space="preserve"><value>Automatic picks HEVC when the other computer has it, and H.264 otherwise.</value></data>
+  <data name="CodecAuto.Content" xml:space="preserve"><value>Automatic</value></data>
+  <data name="VsrTitle.Text" xml:space="preserve"><value>NVIDIA RTX Video Super Resolution</value></data>
+  <data name="VsrDesc.Text" xml:space="preserve"><value>Sharpens a stream smaller than this display. Needs an RTX card here and Super Resolution turned on in the NVIDIA app; the driver decides which programs get it.</value></data>
+  <data name="LatencySection.Text" xml:space="preserve"><value>LATENCY</value></data>
+  <data name="PresentTitle.Text" xml:space="preserve"><value>When frames are shown</value></data>
+  <data name="PresentDesc.Text" xml:space="preserve"><value>Lowest latency shows each frame the moment it is ready, with variable refresh if the display has it. V-Sync waits for the display: no tearing, a little slower.</value></data>
+  <data name="PresentImmediate.Content" xml:space="preserve"><value>Lowest latency</value></data>
+  <data name="StatsTitle.Text" xml:space="preserve"><value>Statistics on screen</value></data>
+  <data name="StatsDesc.Text" xml:space="preserve"><value>Shows frame rate, delays and frame pacing over the stream. Ctrl+Alt+Shift+S toggles it while streaming.</value></data>
+  <data name="SoundSection.Text" xml:space="preserve"><value>SOUND AND WINDOW</value></data>
+  <data name="AudioTitle.Text" xml:space="preserve"><value>Play sound on this PC</value></data>
+  <data name="AudioDesc.Text" xml:space="preserve"><value>The other computer goes quiet while you stream.</value></data>
+  <data name="FullscreenTitle.Text" xml:space="preserve"><value>Full screen</value></data>
+  <data name="FullscreenDesc.Text" xml:space="preserve"><value>Covers the display this window is on. Off opens the stream in a window.</value></data>
+  <data name="SettingsTitle.Text" xml:space="preserve"><value>Settings</value></data>
+  <data name="SettingsSubtitle.Text" xml:space="preserve"><value>Configure GBeam preferences</value></data>
+  <data name="AppearanceSection.Text" xml:space="preserve"><value>APPEARANCE</value></data>
+  <data name="ThemeTitle.Text" xml:space="preserve"><value>Theme</value></data>
+  <data name="ThemeDesc.Text" xml:space="preserve"><value>Light, dark, or follow Windows</value></data>
+  <data name="ThemeSystem.Content" xml:space="preserve"><value>System</value></data>
+  <data name="ThemeLight.Content" xml:space="preserve"><value>Light</value></data>
+  <data name="ThemeDark.Content" xml:space="preserve"><value>Dark</value></data>
+  <data name="WindowEffectTitle.Text" xml:space="preserve"><value>Window effect</value></data>
+  <data name="WindowEffectDesc.Text" xml:space="preserve"><value>Visual backdrop style</value></data>
+  <data name="BackdropNone.Content" xml:space="preserve"><value>None</value></data>
+  <data name="AboutSection.Text" xml:space="preserve"><value>ABOUT</value></data>
+  <data name="AboutTagline.Text" xml:space="preserve"><value>Your games, from your other PC</value></data>
+  <data name="VersionFormat" xml:space="preserve"><value>Version {0}</value></data>
+  <data name="AboutCreatedBy.Text" xml:space="preserve"><value>Created by Gabrieli2806</value></data>
+  <data name="AboutNote.Text" xml:space="preserve"><value>GBeam is free software under the GPLv3. It uses moonlight-common-c from the Moonlight project and is not affiliated with Moonlight, Sunshine, Apollo, Vibepollo or NVIDIA.</value></data>
+  <data name="DiscordDesc.Text" xml:space="preserve"><value>Report bugs, get help, and share feedback with the community.</value></data>
+  <data name="SiteDesc.Text" xml:space="preserve"><value>Browse the G2806 apps catalog and products.</value></data>
+  <data name="OpenLink.Content" xml:space="preserve"><value>Open</value></data>
+</root>

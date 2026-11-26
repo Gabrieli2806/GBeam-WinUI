@@ -1,0 +1,8 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- GBeam mark: a beam of light leaving a point, on the dark palette of the family. Source of every icon asset (generate_icons.js). -->
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2F7BFF"/><stop offset="1" stop-color="#16BEEF"/></linearGradient></defs>
+  <rect x="4" y="4" width="92" height="92" rx="22" style="fill:#131313"/>
+  <path d="M30 50 L80 24 L80 76 Z" style="fill:url(#g);opacity:0.35"/>
+  <path d="M30 50 L80 38 L80 62 Z" style="fill:url(#g)"/>
+  <circle cx="28" cy="50" r="10" style="fill:#FFFFFF"/>
+</svg>

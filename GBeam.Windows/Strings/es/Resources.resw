@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="NavHosts.Content" xml:space="preserve"><value>Equipos</value></data>
+  <data name="NavStream.Content" xml:space="preserve"><value>Streaming</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancelar</value></data>
+  <data name="HostsTitle.Text" xml:space="preserve"><value>Equipos</value></data>
+  <data name="HostsSubtitle.Text" xml:space="preserve"><value>Elige un equipo para ver sus juegos y empezar a transmitir</value></data>
+  <data name="HostsRefresh.Text" xml:space="preserve"><value>Actualizar</value></data>
+  <data name="HostsImport.Text" xml:space="preserve"><value>Importar de Moonlight</value></data>
+  <data name="HostsSection.Text" xml:space="preserve"><value>TUS EQUIPOS</value></data>
+  <data name="HostsEmptyTitle.Text" xml:space="preserve"><value>Aún no hay equipos</value></data>
+  <data name="HostsEmptyBody.Text" xml:space="preserve"><value>Elige Añadir equipo y escribe la dirección de un PC con Sunshine, Apollo o Vibepollo. Los equipos ya emparejados en Moonlight en este PC entran con Importar de Moonlight.</value></data>
+  <data name="HostChecking" xml:space="preserve"><value>Comprobando…</value></data>
+  <data name="HostOnline" xml:space="preserve"><value>En línea</value></data>
+  <data name="HostBusy" xml:space="preserve"><value>Transmitiendo</value></data>
+  <data name="HostOffline" xml:space="preserve"><value>Sin conexión</value></data>
+  <data name="HostNotPaired" xml:space="preserve"><value>Sin emparejar</value></data>
+  <data name="HostNoIdentity" xml:space="preserve"><value>Falta importar</value></data>
+  <data name="HostOpen" xml:space="preserve"><value>Abrir</value></data>
+  <data name="HostRemove" xml:space="preserve"><value>Quitar</value></data>
+  <data name="ImportDone" xml:space="preserve"><value>{0} equipo(s) traídos de Moonlight.</value></data>
+  <data name="ImportNothing" xml:space="preserve"><value>No hay nada nuevo en Moonlight.</value></data>
+  <data name="RemoveAskTitle" xml:space="preserve"><value>¿Quitar {0}?</value></data>
+  <data name="RemoveAskBody" xml:space="preserve"><value>Solo sale de esta lista. Sigue emparejado, e Importar de Moonlight lo trae de vuelta.</value></data>
+  <data name="HostsAdd.Text" xml:space="preserve"><value>Añadir equipo</value></data>
+  <data name="HostPair" xml:space="preserve"><value>Emparejar</value></data>
+  <data name="AddTitle" xml:space="preserve"><value>Añadir un equipo</value></data>
+  <data name="AddBody" xml:space="preserve"><value>Escribe la dirección de un PC con Sunshine, Apollo o Vibepollo. Añade :puerto si no usa el habitual.</value></data>
+  <data name="AddConfirm" xml:space="preserve"><value>Añadir</value></data>
+  <data name="AddFailed" xml:space="preserve"><value>Sin respuesta de {0}: {1}</value></data>
+  <data name="PairTitle" xml:space="preserve"><value>Emparejar con {0}</value></data>
+  <data name="PairBody" xml:space="preserve"><value>Escribe este código en {0} para permitir que este PC transmita desde él.</value></data>
+  <data name="PairWhere" xml:space="preserve"><value>En ese equipo, abre la página web del host y elige PIN: {0}</value></data>
+  <data name="PairWaiting" xml:space="preserve"><value>Esperando a que se escriba el código…</value></data>
+  <data name="PairDone" xml:space="preserve"><value>Emparejado con {0}.</value></data>
+  <data name="PairWrongPin" xml:space="preserve"><value>El código escrito en el otro equipo no coincide. Prueba de nuevo.</value></data>
+  <data name="PairBusy" xml:space="preserve"><value>Ese equipo ya está en medio de un emparejamiento. Espera un momento y prueba de nuevo.</value></data>
+  <data name="PairFailed" xml:space="preserve"><value>El emparejamiento no terminó: {0}</value></data>
+  <data name="RecordingSection.Text" xml:space="preserve"><value>GRABACIÓN DE SESIONES</value></data>
+  <data name="RecordingTitle.Text" xml:space="preserve"><value>Guardar cada sesión</value></data>
+  <data name="RecordingDesc.Text" xml:space="preserve"><value>Guarda una carpeta por stream con su registro, un resumen y una línea por cuadro (solo tiempos, nunca la imagen ni lo que escribes), para ver después de dónde vino un tirón.</value></data>
+  <data name="RecordingOpen.Content" xml:space="preserve"><value>Abrir carpeta</value></data>
+  <data name="ReportFolder.Content" xml:space="preserve"><value>Abrir la grabación de esta sesión</value></data>
+  <data name="AppsQuit.Text" xml:space="preserve"><value>Cerrar la app abierta</value></data>
+  <data name="AppsSection.Text" xml:space="preserve"><value>JUEGOS Y APPS</value></data>
+  <data name="AppRunning" xml:space="preserve"><value>Abierta</value></data>
+  <data name="AppsHostReady" xml:space="preserve"><value>Listo · {0}</value></data>
+  <data name="AppsHostBusy" xml:space="preserve"><value>Tiene abierto {0}</value></data>
+  <data name="AppsUnknownApp" xml:space="preserve"><value>otra app</value></data>
+  <data name="AppsLoadFailed" xml:space="preserve"><value>No se pudieron leer las apps de este equipo: {0}</value></data>
+  <data name="StreamAlreadyOpen" xml:space="preserve"><value>Ya hay un stream abierto. Termínalo primero.</value></data>
+  <data name="StreamFailed" xml:space="preserve"><value>El stream no pudo empezar: {0}</value></data>
+  <data name="QuitFailed" xml:space="preserve"><value>No se pudo cerrar la app: {0}</value></data>
+  <data name="SwitchAskTitle" xml:space="preserve"><value>¿Cerrar {0}?</value></data>
+  <data name="SwitchAskBody" xml:space="preserve"><value>{0} está abierto en ese equipo. Al iniciar {1} se cierra, y se pierde lo que no esté guardado.</value></data>
+  <data name="SwitchConfirm" xml:space="preserve"><value>Cerrar e iniciar</value></data>
+  <data name="LiveHint.Text" xml:space="preserve"><value>Ctrl+Alt+Mayús+Q termina el stream · Z libera el ratón · S muestra estadísticas</value></data>
+  <data name="LiveStop.Content" xml:space="preserve"><value>Terminar stream</value></data>
+  <data name="LiveStarting" xml:space="preserve"><value>Iniciando {0}…</value></data>
+  <data name="LiveTitle" xml:space="preserve"><value>Transmitiendo · {0}</value></data>
+  <data name="MetricFps" xml:space="preserve"><value>Cuadros por segundo</value></data>
+  <data name="MetricHost" xml:space="preserve"><value>El otro equipo</value></data>
+  <data name="MetricNetwork" xml:space="preserve"><value>Red</value></data>
+  <data name="MetricDecode" xml:space="preserve"><value>Decodificar</value></data>
+  <data name="MetricRender" xml:space="preserve"><value>Mostrar</value></data>
+  <data name="MetricPacing" xml:space="preserve"><value>Ritmo de cuadros</value></data>
+  <data name="MetricBitrate" xml:space="preserve"><value>Bitrate</value></data>
+  <data name="MetricLost" xml:space="preserve"><value>Cuadros perdidos</value></data>
+  <data name="MetricThisPc" xml:space="preserve"><value>Este PC, media</value></data>
+  <data name="MetricThisPcWorst" xml:space="preserve"><value>Este PC, peor 1 %</value></data>
+  <data name="ReportTitle" xml:space="preserve"><value>Último stream · {0}</value></data>
+  <data name="ReportNoVideo" xml:space="preserve"><value>Terminó antes de mostrar imagen (código {0}).</value></data>
+  <data name="AdviceNoTraffic" xml:space="preserve"><value>El otro equipo aceptó la sesión pero no envió vídeo. Pasa cuando un stream empieza justo después de terminar otro; espera unos segundos y prueba de nuevo. Si se repite, un firewall está bloqueando UDP 47998 a 48010.</value></data>
+  <data name="AdviceStartFailed" xml:space="preserve"><value>No se pudo establecer la conexión. Comprueba que el otro equipo está encendido y que tiene el formato de vídeo que elegiste.</value></data>
+  <data name="AdviceLog" xml:space="preserve"><value>Detalles: {0}</value></data>
+  <data name="AdviceEndedWithError" xml:space="preserve"><value>El stream se cortó (código {0}).</value></data>
+  <data name="AdviceNetwork" xml:space="preserve"><value>La red perdió {0} cuadros. Con cable, apunta a un cable, puerto o switch en mal estado; con Wi-Fi, a interferencias.</value></data>
+  <data name="AdviceHostFps" xml:space="preserve"><value>El otro equipo envió {0} de {1} cuadros por segundo. La red y este PC dieron abasto: el juego allí no llega a ese ritmo. Baja sus ajustes gráficos o elige una tasa que pueda mantener. (En un escritorio quieto es normal: solo se envía lo que cambia.)</value></data>
+  <data name="AdvicePacing" xml:space="preserve"><value>Los cuadros llegaron a destiempo: el 1 % llegó con más de {0} ms de separación, cuando el objetivo es {1} ms. Es el otro equipo renderizando a trompicones, no la red.</value></data>
+  <data name="AdviceClient" xml:space="preserve"><value>Este PC tardó hasta {0} ms en mostrar algunos cuadros. Otra cosa estaba usando su tarjeta gráfica.</value></data>
+  <data name="AdviceSmooth" xml:space="preserve"><value>Fluido: el otro equipo, la red y este PC dieron abasto.</value></data>
+  <data name="StreamTitle.Text" xml:space="preserve"><value>Streaming</value></data>
+  <data name="StreamSubtitle" xml:space="preserve"><value>Esta pantalla es {0} x {1} a {2} Hz</value></data>
+  <data name="PictureSection.Text" xml:space="preserve"><value>IMAGEN</value></data>
+  <data name="ResolutionTitle.Text" xml:space="preserve"><value>Resolución</value></data>
+  <data name="ResolutionDesc.Text" xml:space="preserve"><value>Lo que el otro equipo renderiza y envía. Más baja es más ligera para él y para la red.</value></data>
+  <data name="ResolutionDisplay.Content" xml:space="preserve"><value>Esta pantalla</value></data>
+  <data name="FpsTitle.Text" xml:space="preserve"><value>Cuadros por segundo</value></data>
+  <data name="FpsDesc.Text" xml:space="preserve"><value>Igualar esta pantalla evita los tirones de 60 cuadros en una pantalla de 120 Hz.</value></data>
+  <data name="FpsDisplay.Content" xml:space="preserve"><value>Igualar esta pantalla</value></data>
+  <data name="BitrateTitle.Text" xml:space="preserve"><value>Bitrate</value></data>
+  <data name="BitrateDesc.Text" xml:space="preserve"><value>Más alto se ve más nítido en movimiento. Con red por cable, de 30 a 80 Mbps va cómodo.</value></data>
+  <data name="CodecTitle.Text" xml:space="preserve"><value>Formato de vídeo</value></data>
+  <data name="CodecDesc.Text" xml:space="preserve"><value>Automático elige HEVC cuando el otro equipo lo tiene, y H.264 si no.</value></data>
+  <data name="CodecAuto.Content" xml:space="preserve"><value>Automático</value></data>
+  <data name="VsrTitle.Text" xml:space="preserve"><value>NVIDIA RTX Video Super Resolution</value></data>
+  <data name="VsrDesc.Text" xml:space="preserve"><value>Da nitidez a un stream más pequeño que esta pantalla. Necesita una RTX aquí y Super Resolution activado en la app de NVIDIA; el driver decide qué programas lo reciben.</value></data>
+  <data name="LatencySection.Text" xml:space="preserve"><value>LATENCIA</value></data>
+  <data name="PresentTitle.Text" xml:space="preserve"><value>Cuándo se muestran los cuadros</value></data>
+  <data name="PresentDesc.Text" xml:space="preserve"><value>Mínima latencia muestra cada cuadro en cuanto está listo, con refresco variable si la pantalla lo tiene. V-Sync espera a la pantalla: sin cortes en la imagen, algo más lento.</value></data>
+  <data name="PresentImmediate.Content" xml:space="preserve"><value>Mínima latencia</value></data>
+  <data name="StatsTitle.Text" xml:space="preserve"><value>Estadísticas en pantalla</value></data>
+  <data name="StatsDesc.Text" xml:space="preserve"><value>Muestra cuadros por segundo, retardos y ritmo de cuadros sobre el stream. Ctrl+Alt+Mayús+S lo alterna durante el stream.</value></data>
+  <data name="SoundSection.Text" xml:space="preserve"><value>SONIDO Y VENTANA</value></data>
+  <data name="AudioTitle.Text" xml:space="preserve"><value>Reproducir el sonido en este PC</value></data>
+  <data name="AudioDesc.Text" xml:space="preserve"><value>El otro equipo queda en silencio mientras transmites.</value></data>
+  <data name="FullscreenTitle.Text" xml:space="preserve"><value>Pantalla completa</value></data>
+  <data name="FullscreenDesc.Text" xml:space="preserve"><value>Cubre la pantalla donde está esta ventana. Apagado abre el stream en una ventana.</value></data>
+  <data name="SettingsTitle.Text" xml:space="preserve"><value>Ajustes</value></data>
+  <data name="SettingsSubtitle.Text" xml:space="preserve"><value>Configura las preferencias de GBeam</value></data>
+  <data name="AppearanceSection.Text" xml:space="preserve"><value>APARIENCIA</value></data>
+  <data name="ThemeTitle.Text" xml:space="preserve"><value>Tema</value></data>
+  <data name="ThemeDesc.Text" xml:space="preserve"><value>Claro, oscuro o el de Windows</value></data>
+  <data name="ThemeSystem.Content" xml:space="preserve"><value>Sistema</value></data>
+  <data name="ThemeLight.Content" xml:space="preserve"><value>Claro</value></data>
+  <data name="ThemeDark.Content" xml:space="preserve"><value>Oscuro</value></data>
+  <data name="WindowEffectTitle.Text" xml:space="preserve"><value>Efecto de ventana</value></data>
+  <data name="WindowEffectDesc.Text" xml:space="preserve"><value>Estilo del fondo de la ventana</value></data>
+  <data name="BackdropNone.Content" xml:space="preserve"><value>Ninguno</value></data>
+  <data name="AboutSection.Text" xml:space="preserve"><value>ACERCA DE</value></data>
+  <data name="AboutTagline.Text" xml:space="preserve"><value>Tus juegos, desde tu otro PC</value></data>
+  <data name="VersionFormat" xml:space="preserve"><value>Versión {0}</value></data>
+  <data name="AboutCreatedBy.Text" xml:space="preserve"><value>Creado por Gabrieli2806</value></data>
+  <data name="AboutNote.Text" xml:space="preserve"><value>GBeam es software libre bajo la GPLv3. Usa moonlight-common-c del proyecto Moonlight y no está afiliado con Moonlight, Sunshine, Apollo, Vibepollo ni NVIDIA.</value></data>
+  <data name="DiscordDesc.Text" xml:space="preserve"><value>Reporta errores, pide ayuda y comparte opiniones con la comunidad.</value></data>
+  <data name="SiteDesc.Text" xml:space="preserve"><value>Explora el catálogo de apps y productos de G2806.</value></data>
+  <data name="OpenLink.Content" xml:space="preserve"><value>Abrir</value></data>
+</root>

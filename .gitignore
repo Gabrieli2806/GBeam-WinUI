@@ -1,0 +1,55 @@
+# Visual Studio / editors
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local logs and tooling
+*.log
+*.tmp
+*.cache
+node_modules/
+.npm/
+.pnpm-store/
+
+# .NET / WinUI / MSIX build outputs
+artifacts/
+**/bin/
+**/obj/
+**/TestResults/
+**/AppPackages/
+**/BundleArtifacts/
+**/Generated Files/
+**/*.appxrecipe
+**/*.appxsym
+**/*.msix
+**/*.msixbundle
+**/*.appxbundle
+**/*.cer
+**/*.pfx
+Package.StoreAssociation.xml
+
+
+# Interrupted atomic writes
+*.json.tmp
+
+# Store submission output (regenerate with publish-store.ps1)
+StorePackages/
+
+# Native engine build and third-party sources (cloned, see CLAUDE.md)
+GBeam.Engine/build/
+spike/engine/build/
+spike/runs/
+third_party/

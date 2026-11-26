@@ -1,0 +1,18 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Developer console for GBeam.Core: lists hosts and runs timed measurement streams. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net11.0-windows</TargetFramework>
+        <Platforms>x64</Platforms>
+        <PlatformTarget>x64</PlatformTarget>
+        <Nullable>enable</Nullable>
+        <LangVersion>latest</LangVersion>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <AssemblyName>gbeam</AssemblyName>
+        <RootNamespace>GBeam.Cli</RootNamespace>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\GBeam.Core\GBeam.Core.csproj" />
+        <None Include="..\GBeam.Engine\build\Release\gbeam_engine.dll" Link="gbeam_engine.dll" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+</Project>

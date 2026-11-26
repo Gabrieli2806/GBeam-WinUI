@@ -1,0 +1,106 @@
+﻿<?xml version="1.0" encoding="UTF-8" ?>
+<Page x:Class="GBeam.Windows.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer Padding="36,24,36,24" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12" HorizontalAlignment="Stretch" MaxWidth="900">
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <Border Style="{StaticResource PageIconTileStyle}">
+                    <FontIcon Glyph="&#xE713;" Style="{StaticResource PageIconGlyphStyle}" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock x:Uid="SettingsTitle" Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Uid="SettingsSubtitle" Text="Configure GBeam preferences" TextWrapping="Wrap"
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,8,0,4">
+                <FontIcon Glyph="&#xE790;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock x:Uid="AppearanceSection" Grid.Column="1" Text="APPEARANCE" Style="{StaticResource SectionHeaderTextStyle}" />
+            </Grid>
+
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE771;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="ThemeTitle" Text="Theme" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="ThemeDesc" Text="Light, dark, or follow Windows" Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="ThemeCombo" Grid.Column="2" Width="140" SelectionChanged="Theme_SelectionChanged">
+                        <ComboBoxItem x:Uid="ThemeSystem" Content="System" Tag="System" />
+                        <ComboBoxItem x:Uid="ThemeLight" Content="Light" Tag="Light" />
+                        <ComboBoxItem x:Uid="ThemeDark" Content="Dark" Tag="Dark" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE790;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="WindowEffectTitle" Text="Window effect" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="WindowEffectDesc" Text="Visual backdrop style" Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="BackdropCombo" Grid.Column="2" Width="140" SelectionChanged="Backdrop_SelectionChanged">
+                        <ComboBoxItem Content="Mica" Tag="Mica" />
+                        <ComboBoxItem Content="Mica Alt" Tag="MicaAlt" />
+                        <ComboBoxItem Content="Acrylic" Tag="Acrylic" />
+                        <ComboBoxItem x:Uid="BackdropNone" Content="None" Tag="None" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,16,0,4">
+                <FontIcon Glyph="&#xE946;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock x:Uid="AboutSection" Grid.Column="1" Text="ABOUT" Style="{StaticResource SectionHeaderTextStyle}" />
+            </Grid>
+
+            <!-- Same About card as InputMapper and GMic. -->
+            <Border Style="{StaticResource CardStyle}" Padding="24">
+                <StackPanel Spacing="8" HorizontalAlignment="Center">
+                    <Image Source="/Assets/Square44x44Logo.scale-200.png" Width="56" Height="56"
+                           HorizontalAlignment="Center" Stretch="Uniform" />
+                    <TextBlock Text="GBeam" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                    <TextBlock x:Uid="AboutTagline" Text="Your games, from your other PC" Style="{StaticResource BodyTextBlockStyle}"
+                               HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock x:Name="VersionText" Text="Version" Style="{StaticResource CaptionTextBlockStyle}"
+                               HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,8" />
+                    <TextBlock x:Uid="AboutCreatedBy" Text="Created by Gabrieli2806" Style="{StaticResource BodyStrongTextBlockStyle}"
+                               HorizontalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    <TextBlock MaxWidth="460" TextAlignment="Center" TextWrapping="Wrap" Style="{StaticResource SecondaryCaptionStyle}"
+                               x:Uid="AboutNote" Text="GBeam is free software under the GPLv3. It uses moonlight-common-c from the Moonlight project and is not affiliated with Moonlight, Sunshine, Apollo, Vibepollo or NVIDIA." />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE8BD;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Discord" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="DiscordDesc" Text="Report bugs, get help, and share feedback with the community." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <HyperlinkButton x:Uid="OpenLink" Grid.Column="2" Content="Open" NavigateUri="https://discord.gg/s5w2HEGvdX" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE774;" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="G2806.net" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="SiteDesc" Text="Browse the G2806 apps catalog and products." Style="{StaticResource SecondaryCaptionStyle}" />
+                    </StackPanel>
+                    <HyperlinkButton x:Uid="OpenLink" Grid.Column="2" Content="Open" NavigateUri="https://g2806.net/apps" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <Border Height="32" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>
