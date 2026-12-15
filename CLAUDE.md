@@ -13,7 +13,7 @@ vibración, estadísticas en pantalla y diagnóstico al terminar cada stream.
 
 Falta (por orden): emparejar desde la app (PIN/OTP) y añadir equipos a mano o por descubrimiento; HDR y audio
 5.1/7.1; DualSense (giroscopio, gatillos); VSR por el RTX Video SDK y escalado por shader; extras de Apollo/Vibepollo
-(pantalla virtual a medida, comandos, portapapeles); bandeja; sección MCP (el siguiente puerto libre de la tabla de `..\CLAUDE.md`, 47891); paquete para la Store.
+(pantalla virtual a medida, comandos, portapapeles); bandeja; sección MCP (el siguiente puerto libre de la tabla MCP de `..\CLAUDE.md`); paquete para la Store.
 
 - `GBeam.Engine`: DLL nativa en C++ (`gbeam_engine.dll`, CMake). `moonlight-common-c` para el protocolo,
   decodificadores de Windows (Media Foundation, sin FFmpeg), procesador de vídeo de Direct3D 11, Opus + WASAPI,

@@ -44,8 +44,8 @@
 
     <ItemGroup>
         <!-- Kept lean on purpose: the host API and the engine wrapper live in GBeam.Core. -->
-        <PackageReference Include="G2806.Common" Version="0.11.0" />
-        <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
+        <PackageReference Include="G2806.Common" Version="0.12.0" />
+        <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
         <Manifest Include="$(ApplicationManifest)" />
     </ItemGroup>
 
