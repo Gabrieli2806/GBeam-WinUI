@@ -161,7 +161,7 @@ public sealed partial class AppsPage : Page
                     CloseButtonText = Loc.Get("Cancel"),
                     DefaultButton = ContentDialogButton.Close,
                 };
-                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+                if (await Dialogs.ShowAsync(dialog) != ContentDialogResult.Primary) return;
                 await _client.QuitAsync();
                 _info = await _client.GetServerInfoAsync();
             }
@@ -188,7 +188,7 @@ public sealed partial class AppsPage : Page
             _starting = false;
             _liveTimer.Stop();
             LiveCard.Visibility = Visibility.Collapsed;
-            (Application.Current as App)?.ShowWindow();
+            App.MainWindow?.BringToFront();
             await RefreshStateAsync();
         }
     }

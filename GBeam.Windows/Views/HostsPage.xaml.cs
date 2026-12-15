@@ -138,7 +138,7 @@ public sealed partial class HostsPage : Page
             CloseButtonText = Loc.Get("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(box.Text)) return;
+        if (await Dialogs.ShowAsync(dialog) != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(box.Text)) return;
 
         try
         {
@@ -176,7 +176,7 @@ public sealed partial class HostsPage : Page
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             CharacterSpacing = 300,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"],
+            Foreground = Ui.Brush("AccentTextFillColorPrimaryBrush"),
         });
         panel.Children.Add(new TextBlock
         {
@@ -200,7 +200,7 @@ public sealed partial class HostsPage : Page
 
         Task<PairResult> pairing = HostService.Instance.PairAsync(row.Host, pin, cancel.Token);
         _ = pairing.ContinueWith(_ => UiThread.Post(dialog.Hide), TaskScheduler.Default);
-        await dialog.ShowAsync();
+        await Dialogs.ShowAsync(dialog);
         if (!pairing.IsCompleted) cancel.Cancel();
 
         PairResult result;
@@ -237,7 +237,7 @@ public sealed partial class HostsPage : Page
             CloseButtonText = Loc.Get("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await Dialogs.ShowAsync(dialog) != ContentDialogResult.Primary) return;
         HostService.Instance.Remove(row.Host);
         Rebuild();
         await RefreshAllAsync();

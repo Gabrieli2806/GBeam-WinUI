@@ -1,8 +1,8 @@
 ﻿<?xml version="1.0" encoding="UTF-8" ?>
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-        <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
-        <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+        <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+        <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
         <OutputType>WinExe</OutputType>
         <UseWinUI>true</UseWinUI>
         <EnableMsixTooling>true</EnableMsixTooling>
@@ -12,12 +12,8 @@
         <RootNamespace>GBeam.Windows</RootNamespace>
         <AssemblyName>GBeam.Windows</AssemblyName>
         <Product>GBeam</Product>
-        <Company>G2806</Company>
-        <Authors>Gabrieli2806</Authors>
         <Description>Game streaming client for Sunshine, Apollo and Vibepollo hosts</Description>
-        <Version>0.1.5.0</Version>
-        <AssemblyVersion>0.1.5.0</AssemblyVersion>
-        <FileVersion>0.1.5.0</FileVersion>
+        <AppVersion>0.1.5</AppVersion>
         <UseRidGraph>true</UseRidGraph>
         <Platforms>x64</Platforms>
         <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -29,7 +25,7 @@
              once and every G2806 app shares. A sideloaded MSIX needs that runtime present. -->
         <SelfContained>true</SelfContained>
         <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
-        <!-- Unsigned unless install-dev.ps1 passes a certificate. -->
+        <!-- Unsigned unless Install-Dev.ps1 passes a certificate. -->
         <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
     </PropertyGroup>
 
@@ -48,7 +44,7 @@
 
     <ItemGroup>
         <!-- Kept lean on purpose: the host API and the engine wrapper live in GBeam.Core. -->
-        <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+        <PackageReference Include="G2806.Common" Version="0.11.0" />
         <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
         <Manifest Include="$(ApplicationManifest)" />
     </ItemGroup>
@@ -56,53 +52,6 @@
     <ItemGroup>
         <ProjectReference Include="..\GBeam.Core\GBeam.Core.csproj" />
     </ItemGroup>
-
-    <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
-        <ProjectCapability Include="Msix"/>
-    </ItemGroup>
-
-    <PropertyGroup Condition="'$(DisableHasPackageAndPublishMenuAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
-        <HasPackageAndPublishMenu>true</HasPackageAndPublishMenu>
-    </PropertyGroup>
-
-    <!-- Some SDK layouts ship an Authenticode-signed app-host template; writing
-         the icon into it leaves a stale certificate table and SignTool then
-         refuses the MSIX (0x800700C1). Same fix as InputMapper. -->
-    <UsingTask TaskName="ClearStaleAuthenticodeTable" TaskFactory="RoslynCodeTaskFactory"
-               AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
-        <ParameterGroup>
-            <Path ParameterType="System.String" Required="true" />
-        </ParameterGroup>
-        <Task>
-            <Using Namespace="System" />
-            <Using Namespace="System.IO" />
-            <Code Type="Fragment" Language="cs"><![CDATA[
-                byte[] bytes = File.ReadAllBytes(Path);
-                if (bytes.Length > 0x40 && bytes[0] == (byte)'M' && bytes[1] == (byte)'Z')
-                {
-                    int pe = BitConverter.ToInt32(bytes, 0x3C);
-                    if (pe > 0 && pe + 24 + 240 <= bytes.Length && bytes[pe] == (byte)'P' && bytes[pe + 1] == (byte)'E')
-                    {
-                        ushort magic = BitConverter.ToUInt16(bytes, pe + 24);
-                        int directories = pe + 24 + (magic == 0x10B ? 96 : 112);
-                        int security = directories + 4 * 8;
-                        uint offset = BitConverter.ToUInt32(bytes, security);
-                        uint size = BitConverter.ToUInt32(bytes, security + 4);
-                        if (offset != 0 && (long)offset + size != bytes.Length)
-                        {
-                            Array.Clear(bytes, security, 8);
-                            File.WriteAllBytes(Path, bytes);
-                        }
-                    }
-                }
-            ]]></Code>
-        </Task>
-    </UsingTask>
-
-    <Target Name="ClearStaleAppHostSignature" AfterTargets="_CreateAppHost"
-            Condition="'$(AppHostIntermediatePath)' != '' and Exists('$(AppHostIntermediatePath)')">
-        <ClearStaleAuthenticodeTable Path="$(AppHostIntermediatePath)" />
-    </Target>
 </Project>
 
 

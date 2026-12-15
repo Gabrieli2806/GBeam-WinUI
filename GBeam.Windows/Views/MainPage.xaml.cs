@@ -2,6 +2,8 @@
 
 public sealed partial class MainPage : Page
 {
+    private readonly AdaptiveNav _pane;
+
     public UIElement TitleBarElement => titleBar;
 
     public static MainPage? Current { get; private set; }
@@ -9,11 +11,11 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        _pane = AdaptiveNav.Attach(NavView, titleBar, new AdaptiveNavOptions { StartCollapsed = true });
         Current = this;
         Loaded += (_, _) =>
         {
             if (NavView.SelectedItem is null) SelectNavTag("hosts");
-            ApplyAdaptivePaneState();
         };
     }
 
@@ -44,15 +46,5 @@ public sealed partial class MainPage : Page
                 _ => typeof(HostsPage),
             };
         if (ContentFrame.CurrentSourcePageType != page) ContentFrame.Navigate(page);
-        if (NavView.DisplayMode == NavigationViewDisplayMode.Minimal)
-            NavView.IsPaneOpen = false;
     }
-
-    private void NavView_DisplayModeChanged(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args) =>
-        ApplyAdaptivePaneState();
-
-    private void TitleBar_PaneToggleRequested(TitleBar sender, object args) => NavView.IsPaneOpen = !NavView.IsPaneOpen;
-
-    private void ApplyAdaptivePaneState() =>
-        NavView.IsPaneOpen = NavView.DisplayMode != NavigationViewDisplayMode.Minimal;
 }

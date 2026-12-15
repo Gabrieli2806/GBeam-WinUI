@@ -11,8 +11,6 @@
 
         <TitleBar x:Name="titleBar"
                   IsBackButtonVisible="False"
-                  IsPaneToggleButtonVisible="True"
-                  PaneToggleRequested="TitleBar_PaneToggleRequested"
                   Title="GBeam">
             <TitleBar.IconSource>
                 <!-- targetsize asset: the unplated, edge-to-edge variant stays crisp at title-bar size. -->
@@ -23,12 +21,7 @@
         <NavigationView x:Name="NavView"
                         Grid.Row="1"
                         IsBackButtonVisible="Collapsed"
-                        IsPaneToggleButtonVisible="False"
                         IsSettingsVisible="True"
-                        PaneDisplayMode="Auto"
-                        CompactModeThresholdWidth="701"
-                        ExpandedModeThresholdWidth="701"
-                        DisplayModeChanged="NavView_DisplayModeChanged"
                         SelectionChanged="NavView_SelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem x:Uid="NavHosts" Content="Computers" Tag="hosts">

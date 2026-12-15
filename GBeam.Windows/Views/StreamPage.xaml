@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <ScrollViewer Padding="36,24,36,24" VerticalScrollBarVisibility="Auto">
+        <Grid>
         <StackPanel Spacing="12" HorizontalAlignment="Stretch" MaxWidth="900">
 
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
@@ -162,5 +163,6 @@
 
             <Border Height="32" />
         </StackPanel>
+        </Grid>
     </ScrollViewer>
 </Page>

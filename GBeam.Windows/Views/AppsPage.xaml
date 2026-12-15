@@ -18,6 +18,7 @@
     </Page.Resources>
 
     <ScrollViewer Padding="36,24,36,24" VerticalScrollBarVisibility="Auto">
+        <Grid>
         <StackPanel Spacing="12" HorizontalAlignment="Stretch" MaxWidth="1100">
 
             <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14">
@@ -28,7 +29,7 @@
                     <FontIcon Glyph="&#xE7F8;" Style="{StaticResource PageIconGlyphStyle}" />
                 </Border>
                 <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock x:Name="HostTitle" Text="Computer" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="HostTitle" x:Uid="HostTitleLabel" Text="Computer" Style="{StaticResource TitleTextBlockStyle}" />
                     <TextBlock x:Name="HostSubtitle" Text="" TextWrapping="Wrap" Style="{StaticResource BodyTextBlockStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
@@ -49,9 +50,9 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                         <ProgressRing IsActive="True" Width="24" Height="24" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="LiveTitle" Text="Streaming" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Name="LiveTitle" x:Uid="LiveTitleLabel" Text="Streaming" Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <TextBlock x:Uid="LiveHint" Style="{StaticResource SecondaryCaptionStyle}"
-                                       Text="Ctrl+Alt+Shift+Q ends the stream Â· Z frees the mouse Â· S shows statistics" />
+                                       Text="Ctrl+Alt+Shift+Q ends the stream · Z frees the mouse · S shows statistics" />
                         </StackPanel>
                         <Button x:Uid="LiveStop" Grid.Column="2" Style="{StaticResource Action}" Content="End stream" Click="Stop_Click" />
                     </Grid>
@@ -65,7 +66,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                         <FontIcon Glyph="&#xE9D9;" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="ReportTitle" Text="Last stream" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Name="ReportTitle" x:Uid="ReportTitleLabel" Text="Last stream" Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <TextBlock x:Name="ReportSummary" Text="" Style="{StaticResource SecondaryCaptionStyle}" />
                         </StackPanel>
                         <Button Grid.Column="2" Click="CloseReport_Click" Padding="8" Background="Transparent" BorderThickness="0">
@@ -120,5 +121,6 @@
 
             <Border Height="32" />
         </StackPanel>
+        </Grid>
     </ScrollViewer>
 </Page>

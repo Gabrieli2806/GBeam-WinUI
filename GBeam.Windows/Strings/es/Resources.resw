@@ -22,6 +22,7 @@
   <data name="HostNoIdentity" xml:space="preserve"><value>Falta importar</value></data>
   <data name="HostOpen" xml:space="preserve"><value>Abrir</value></data>
   <data name="HostRemove" xml:space="preserve"><value>Quitar</value></data>
+  <data name="ErrorNoIdentity" xml:space="preserve"><value>Este PC no tiene identidad.</value></data>
   <data name="ImportDone" xml:space="preserve"><value>{0} equipo(s) traídos de Moonlight.</value></data>
   <data name="ImportNothing" xml:space="preserve"><value>No hay nada nuevo en Moonlight.</value></data>
   <data name="RemoveAskTitle" xml:space="preserve"><value>¿Quitar {0}?</value></data>
@@ -45,6 +46,7 @@
   <data name="RecordingDesc.Text" xml:space="preserve"><value>Guarda una carpeta por stream con su registro, un resumen y una línea por cuadro (solo tiempos, nunca la imagen ni lo que escribes), para ver después de dónde vino un tirón.</value></data>
   <data name="RecordingOpen.Content" xml:space="preserve"><value>Abrir carpeta</value></data>
   <data name="ReportFolder.Content" xml:space="preserve"><value>Abrir la grabación de esta sesión</value></data>
+  <data name="HostTitleLabel.Text" xml:space="preserve"><value>Equipo</value></data>
   <data name="AppsQuit.Text" xml:space="preserve"><value>Cerrar la app abierta</value></data>
   <data name="AppsSection.Text" xml:space="preserve"><value>JUEGOS Y APPS</value></data>
   <data name="AppRunning" xml:space="preserve"><value>Abierta</value></data>
@@ -62,6 +64,7 @@
   <data name="LiveStop.Content" xml:space="preserve"><value>Terminar stream</value></data>
   <data name="LiveStarting" xml:space="preserve"><value>Iniciando {0}…</value></data>
   <data name="LiveTitle" xml:space="preserve"><value>Transmitiendo · {0}</value></data>
+  <data name="LiveTitleLabel.Text" xml:space="preserve"><value>Transmitiendo</value></data>
   <data name="MetricFps" xml:space="preserve"><value>Cuadros por segundo</value></data>
   <data name="MetricHost" xml:space="preserve"><value>El otro equipo</value></data>
   <data name="MetricNetwork" xml:space="preserve"><value>Red</value></data>
@@ -73,6 +76,7 @@
   <data name="MetricThisPc" xml:space="preserve"><value>Este PC, media</value></data>
   <data name="MetricThisPcWorst" xml:space="preserve"><value>Este PC, peor 1 %</value></data>
   <data name="ReportTitle" xml:space="preserve"><value>Último stream · {0}</value></data>
+  <data name="ReportTitleLabel.Text" xml:space="preserve"><value>Último stream</value></data>
   <data name="ReportNoVideo" xml:space="preserve"><value>Terminó antes de mostrar imagen (código {0}).</value></data>
   <data name="AdviceNoTraffic" xml:space="preserve"><value>El otro equipo aceptó la sesión pero no envió vídeo. Pasa cuando un stream empieza justo después de terminar otro; espera unos segundos y prueba de nuevo. Si se repite, un firewall está bloqueando UDP 47998 a 48010.</value></data>
   <data name="AdviceStartFailed" xml:space="preserve"><value>No se pudo establecer la conexión. Comprueba que el otro equipo está encendido y que tiene el formato de vídeo que elegiste.</value></data>
@@ -113,20 +117,7 @@
   <data name="SettingsTitle.Text" xml:space="preserve"><value>Ajustes</value></data>
   <data name="SettingsSubtitle.Text" xml:space="preserve"><value>Configura las preferencias de GBeam</value></data>
   <data name="AppearanceSection.Text" xml:space="preserve"><value>APARIENCIA</value></data>
-  <data name="ThemeTitle.Text" xml:space="preserve"><value>Tema</value></data>
-  <data name="ThemeDesc.Text" xml:space="preserve"><value>Claro, oscuro o el de Windows</value></data>
-  <data name="ThemeSystem.Content" xml:space="preserve"><value>Sistema</value></data>
-  <data name="ThemeLight.Content" xml:space="preserve"><value>Claro</value></data>
-  <data name="ThemeDark.Content" xml:space="preserve"><value>Oscuro</value></data>
-  <data name="WindowEffectTitle.Text" xml:space="preserve"><value>Efecto de ventana</value></data>
-  <data name="WindowEffectDesc.Text" xml:space="preserve"><value>Estilo del fondo de la ventana</value></data>
-  <data name="BackdropNone.Content" xml:space="preserve"><value>Ninguno</value></data>
   <data name="AboutSection.Text" xml:space="preserve"><value>ACERCA DE</value></data>
   <data name="AboutTagline.Text" xml:space="preserve"><value>Tus juegos, desde tu otro PC</value></data>
-  <data name="VersionFormat" xml:space="preserve"><value>Versión {0}</value></data>
-  <data name="AboutCreatedBy.Text" xml:space="preserve"><value>Creado por Gabrieli2806</value></data>
   <data name="AboutNote.Text" xml:space="preserve"><value>GBeam es software libre bajo la GPLv3. Usa moonlight-common-c del proyecto Moonlight y no está afiliado con Moonlight, Sunshine, Apollo, Vibepollo ni NVIDIA.</value></data>
-  <data name="DiscordDesc.Text" xml:space="preserve"><value>Reporta errores, pide ayuda y comparte opiniones con la comunidad.</value></data>
-  <data name="SiteDesc.Text" xml:space="preserve"><value>Explora el catálogo de apps y productos de G2806.</value></data>
-  <data name="OpenLink.Content" xml:space="preserve"><value>Abrir</value></data>
 </root>

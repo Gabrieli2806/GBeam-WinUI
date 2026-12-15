@@ -1,57 +1,28 @@
+using G2806.Common.Storage;
+
 namespace GBeam.Windows.Services;
 
 /// <summary>
-/// Settings in %LOCALAPPDATA%\GBeam\settings.json, written atomically.
-/// A file that fails to load is kept as .corrupt rather than overwritten.
+/// The settings in %LOCALAPPDATA%\GBeam\settings.json, kept by the library's <see cref="JsonSettingsStore{T}"/>
+/// (atomic writes, a bad file is kept as .corrupt, an unreadable one as .unread). Created on first use, which
+/// must come after <c>AppInfo.Initialize</c> and the single-instance claim. The file keeps the default options
+/// (indented, PascalCase) it has always had.
 /// </summary>
 public sealed class SettingsService
 {
     public static SettingsService Instance { get; } = new();
 
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private readonly object _gate = new();
-    private readonly string _path;
+    private readonly JsonSettingsStore<AppSettings> _store;
 
     private SettingsService()
     {
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GBeam");
-        Directory.CreateDirectory(folder);
-        _path = Path.Combine(folder, "settings.json");
-        Settings = Load();
+        _store = new JsonSettingsStore<AppSettings>(Path.Combine(AppInfo.DataFolder, "settings.json"));
     }
 
-    public AppSettings Settings { get; }
+    public AppSettings Settings => _store.Value;
 
-    private AppSettings Load()
-    {
-        if (!File.Exists(_path))
-            return new AppSettings();
-        try
-        {
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), JsonOptions) ?? new AppSettings();
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[Settings] Unreadable, moved aside: {ex.Message}");
-            try { File.Move(_path, _path + ".corrupt", overwrite: true); } catch { }
-            return new AppSettings();
-        }
-    }
+    public void Save() => _store.Save();
 
-    public void Save()
-    {
-        lock (_gate)
-        {
-            try
-            {
-                var temp = _path + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(Settings, JsonOptions));
-                File.Move(temp, _path, overwrite: true);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[Settings] Save failed: {ex.Message}");
-            }
-        }
-    }
+    /// <summary>Writes a change a failed save left pending; called when the app exits.</summary>
+    public void Flush() => _store.Flush();
 }

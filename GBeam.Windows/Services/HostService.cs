@@ -12,13 +12,8 @@ public sealed class HostService
 
     private X509Certificate2? _certificate;
 
-    private HostService()
-    {
-        DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GBeam");
-        Directory.CreateDirectory(DataFolder);
-    }
-
-    public string DataFolder { get; }
+    /// <summary>%LOCALAPPDATA%\GBeam, created by AppInfo.Initialize; identity.json and the stream sessions live here.</summary>
+    public string DataFolder => AppInfo.DataFolder;
 
     private string IdentityPath => Path.Combine(DataFolder, "identity.json");
 
@@ -43,7 +38,7 @@ public sealed class HostService
     {
         string[] parts = address.Trim().Split(':');
         var host = new SavedHost { Address = parts[0], HttpPort = parts.Length > 1 && int.TryParse(parts[1], out int port) ? port : 47989 };
-        using HostClient client = CreateClient(host) ?? throw new InvalidOperationException("This PC has no identity.");
+        using HostClient client = CreateClient(host) ?? throw new InvalidOperationException(Loc.Get("ErrorNoIdentity"));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         ServerInfo info = await client.GetServerInfoAsync(timeout.Token);
         host.Name = info.HostName;
@@ -71,7 +66,7 @@ public sealed class HostService
     /// <summary>Runs the PIN pairing with a computer and, if it works, remembers its certificate.</summary>
     public async Task<PairResult> PairAsync(SavedHost host, string pin, CancellationToken cancel)
     {
-        ClientIdentity identity = ClientIdentity.Load(IdentityPath) ?? throw new InvalidOperationException("This PC has no identity.");
+        ClientIdentity identity = ClientIdentity.Load(IdentityPath) ?? throw new InvalidOperationException(Loc.Get("ErrorNoIdentity"));
         ServerInfo info;
         using (HostClient client = CreateClient(host)!)
         {
@@ -125,7 +120,7 @@ public sealed class HostService
         }
         catch (Exception ex)
         {
-            App.Log($"Moonlight import failed: {ex.Message}");
+            AppLog.Write($"Moonlight import failed: {ex.Message}");
             return 0;
         }
     }
