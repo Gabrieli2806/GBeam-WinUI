@@ -41,25 +41,21 @@ public sealed class ClientIdentity
         };
     }
 
-    public static ClientIdentity? Load(string path)
-    {
-        try
-        {
-            if (!File.Exists(path)) return null;
-            var identity = JsonSerializer.Deserialize<ClientIdentity>(File.ReadAllText(path));
-            return identity is { IsValid: true } ? identity : null;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
-    public void Save(string path)
+    /// <summary>Writes the file whole or not at all. Reading it back is <see cref="IdentityStore"/>'s job.</summary>
+    /// <param name="overwrite">False fails with an IOException when there is a file already.</param>
+    internal void Save(string path, bool overwrite)
     {
         string temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(this));
-        File.Move(temp, path, overwrite: true);
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(this));
+            File.Move(temp, path, overwrite);
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     /// <summary>Moonlight's identity, or null when Moonlight is not installed or never ran.</summary>

@@ -6,7 +6,11 @@
     Uses the CMake that ships with Visual Studio Build Tools (or the one on PATH). Configures once, then
     builds Release. Called by install-dev.ps1 as Install-Dev.ps1's -PreBuild step; it can also be run alone.
     A build of GBeam.Windows without this step fails or packs an old DLL.
+
+.PARAMETER Target
+    What to build: the engine, and also its tests when Test-Engine.ps1 asks.
 #>
+param([string[]]$Target = 'gbeam_engine')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 
@@ -23,5 +27,5 @@ if (-not (Test-Path (Join-Path $engine 'build\CMakeCache.txt'))) {
     & $cmake -S $engine -B (Join-Path $engine 'build') -A x64 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Configuring the engine failed.' }
 }
-& $cmake --build (Join-Path $engine 'build') --config Release --target gbeam_engine -- /m /v:m /nologo
+& $cmake --build (Join-Path $engine 'build') --config Release --target $Target -- /m /v:m /nologo
 if ($LASTEXITCODE -ne 0) { throw 'Building the engine failed.' }

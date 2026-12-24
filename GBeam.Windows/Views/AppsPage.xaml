@@ -54,7 +54,7 @@
                             <TextBlock x:Uid="LiveHint" Style="{StaticResource SecondaryCaptionStyle}"
                                        Text="Ctrl+Alt+Shift+Q ends the stream · Z frees the mouse · S shows statistics" />
                         </StackPanel>
-                        <Button x:Uid="LiveStop" Grid.Column="2" Style="{StaticResource Action}" Content="End stream" Click="Stop_Click" />
+                        <Button x:Name="LiveStop" x:Uid="LiveStop" Grid.Column="2" Style="{StaticResource Action}" Content="End stream" Click="Stop_Click" />
                     </Grid>
                     <ItemsControl x:Name="LiveTiles" ItemsPanel="{StaticResource TilePanel}" ItemTemplate="{StaticResource TileTemplate}" />
                 </StackPanel>
@@ -75,7 +75,7 @@
                     </Grid>
                     <ItemsControl x:Name="ReportTiles" ItemsPanel="{StaticResource TilePanel}" ItemTemplate="{StaticResource TileTemplate}" />
                     <StackPanel x:Name="ReportAdvice" Spacing="6" />
-                    <HyperlinkButton x:Name="ReportFolder" x:Uid="ReportFolder" Content="Open this session's recording" Padding="0" Visibility="Collapsed" Click="ReportFolder_Click" />
+                    <HyperlinkButton x:Name="ReportFolder" x:Uid="ReportFolder" Content="Open this session's recording" Padding="0" Click="ReportFolder_Click" />
                 </StackPanel>
             </Border>
 

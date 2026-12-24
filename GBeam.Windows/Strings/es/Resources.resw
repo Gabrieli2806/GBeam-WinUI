@@ -20,6 +20,9 @@
   <data name="HostOffline" xml:space="preserve"><value>Sin conexión</value></data>
   <data name="HostNotPaired" xml:space="preserve"><value>Sin emparejar</value></data>
   <data name="HostNoIdentity" xml:space="preserve"><value>Falta importar</value></data>
+  <data name="HostIdentityUnavailable" xml:space="preserve"><value>Identidad sin leer</value></data>
+  <data name="IdentityUnavailable" xml:space="preserve"><value>No se pudo leer o guardar el archivo de identidad de este PC, así que se dejó como estaba y tus emparejamientos siguen a salvo. Puede que otro programa lo esté usando. GBeam lo sigue intentando.</value></data>
+  <data name="IdentityReplaced" xml:space="preserve"><value>El archivo de identidad de este PC estaba dañado. Se guardó una copia a su lado y se creó uno nuevo: puede que haya que emparejar de nuevo algunos equipos.</value></data>
   <data name="HostOpen" xml:space="preserve"><value>Abrir</value></data>
   <data name="HostRemove" xml:space="preserve"><value>Quitar</value></data>
   <data name="ErrorNoIdentity" xml:space="preserve"><value>Este PC no tiene identidad.</value></data>
@@ -43,7 +46,7 @@
   <data name="PairFailed" xml:space="preserve"><value>El emparejamiento no terminó: {0}</value></data>
   <data name="RecordingSection.Text" xml:space="preserve"><value>GRABACIÓN DE SESIONES</value></data>
   <data name="RecordingTitle.Text" xml:space="preserve"><value>Guardar cada sesión</value></data>
-  <data name="RecordingDesc.Text" xml:space="preserve"><value>Guarda una carpeta por stream con su registro, un resumen y una línea por cuadro (solo tiempos, nunca la imagen ni lo que escribes), para ver después de dónde vino un tirón.</value></data>
+  <data name="RecordingDesc.Text" xml:space="preserve"><value>Guarda una carpeta por stream con su registro, un resumen y una línea por cuadro (solo tiempos, nunca la imagen ni lo que escribes), para ver después de dónde vino un tirón. A partir de 2 GB se borran las más antiguas.</value></data>
   <data name="RecordingOpen.Content" xml:space="preserve"><value>Abrir carpeta</value></data>
   <data name="ReportFolder.Content" xml:space="preserve"><value>Abrir la grabación de esta sesión</value></data>
   <data name="HostTitleLabel.Text" xml:space="preserve"><value>Equipo</value></data>
@@ -80,7 +83,31 @@
   <data name="ReportNoVideo" xml:space="preserve"><value>Terminó antes de mostrar imagen (código {0}).</value></data>
   <data name="AdviceNoTraffic" xml:space="preserve"><value>El otro equipo aceptó la sesión pero no envió vídeo. Pasa cuando un stream empieza justo después de terminar otro; espera unos segundos y prueba de nuevo. Si se repite, un firewall está bloqueando UDP 47998 a 48010.</value></data>
   <data name="AdviceStartFailed" xml:space="preserve"><value>No se pudo establecer la conexión. Comprueba que el otro equipo está encendido y que tiene el formato de vídeo que elegiste.</value></data>
-  <data name="AdviceLog" xml:space="preserve"><value>Detalles: {0}</value></data>
+  <data name="AdviceNoDecoder" xml:space="preserve"><value>Este PC no puede decodificar este formato de vídeo con su tarjeta gráfica. Elige Automático o H.264 en Streaming, o instala la extensión de vídeo del formato desde Microsoft Store.</value></data>
+  <data name="AdviceGpuLost" xml:space="preserve"><value>La tarjeta gráfica de este PC dejó de responder o su driver se reinició, y el stream se terminó. El juego sigue abierto en el otro equipo: inícialo de nuevo para continuar.</value></data>
+  <data name="AdviceAppGone" xml:space="preserve"><value>Se cortó la conexión y, al volver, el juego ya no estaba abierto en el otro equipo.</value></data>
+  <data name="AdviceReconnected" xml:space="preserve"><value>La conexión se cortó {0} veces y volvió.</value></data>
+  <data name="AdviceReconnected_One" xml:space="preserve"><value>La conexión se cortó una vez y volvió.</value></data>
+  <data name="FailedAddress" xml:space="preserve"><value>No se encontró el otro equipo en su dirección. Comprueba que está encendido y que su dirección no ha cambiado.</value></data>
+  <data name="FailedHandshake" xml:space="preserve"><value>El otro equipo no llegó a acordar el stream. Puede que su servicio de streaming aún esté arrancando o que un firewall suyo bloquee el puerto TCP {0}.</value></data>
+  <data name="FailedControl" xml:space="preserve"><value>La conexión de control no tuvo respuesta. Lo más probable es que un firewall del otro equipo bloquee el puerto UDP {0}.</value></data>
+  <data name="FailedVideo" xml:space="preserve"><value>Este PC no pudo empezar a recibir el vídeo (puerto UDP {0}).</value></data>
+  <data name="FailedAudio" xml:space="preserve"><value>Este PC no pudo empezar a recibir el sonido (puerto UDP {0}). Si apagas el sonido en Streaming, este paso se salta.</value></data>
+  <data name="OverlaySteady" xml:space="preserve"><value>Estable</value></data>
+  <data name="OverlayBelowTarget" xml:space="preserve"><value>Bajo el objetivo</value></data>
+  <data name="OverlayPoor" xml:space="preserve"><value>Conexión mala</value></data>
+  <data name="OverlayNoSignal" xml:space="preserve"><value>Sin señal</value></data>
+  <data name="OverlayReconnecting" xml:space="preserve"><value>Se cortó la conexión</value></data>
+  <data name="OverlayReconnectingBody" xml:space="preserve"><value>Reconectando con el otro equipo…</value></data>
+  <data name="OverlayCut" xml:space="preserve"><value>Se perdió la conexión</value></data>
+  <data name="OverlayCutBody" xml:space="preserve"><value>El juego puede seguir abierto en el otro equipo. Comprueba la red y prueba de nuevo.</value></data>
+  <data name="OverlayRetry" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="OverlayEnd" xml:space="preserve"><value>Terminar stream</value></data>
+  <data name="LiveReconnecting" xml:space="preserve"><value>Se cortó la conexión. Reconectando…</value></data>
+  <data name="LiveCut" xml:space="preserve"><value>Se perdió la conexión. Reintenta o termina el stream en su ventana.</value></data>
+  <data name="ReportOpenLog" xml:space="preserve"><value>Abrir la carpeta del registro</value></data>
+  <data name="LiveEnding" xml:space="preserve"><value>Terminando {0}…</value></data>
+  <data name="ErrorNoDecoder" xml:space="preserve"><value>Este PC no puede decodificar {0} con su tarjeta gráfica. Elige Automático en Streaming, o instala la extensión de vídeo {0} desde Microsoft Store.</value></data>
   <data name="AdviceEndedWithError" xml:space="preserve"><value>El stream se cortó (código {0}).</value></data>
   <data name="AdviceNetwork" xml:space="preserve"><value>La red perdió {0} cuadros. Con cable, apunta a un cable, puerto o switch en mal estado; con Wi-Fi, a interferencias.</value></data>
   <data name="AdviceHostFps" xml:space="preserve"><value>El otro equipo envió {0} de {1} cuadros por segundo. La red y este PC dieron abasto: el juego allí no llega a ese ritmo. Baja sus ajustes gráficos o elige una tasa que pueda mantener. (En un escritorio quieto es normal: solo se envía lo que cambia.)</value></data>
@@ -99,7 +126,7 @@
   <data name="BitrateTitle.Text" xml:space="preserve"><value>Bitrate</value></data>
   <data name="BitrateDesc.Text" xml:space="preserve"><value>Más alto se ve más nítido en movimiento. Con red por cable, de 30 a 80 Mbps va cómodo.</value></data>
   <data name="CodecTitle.Text" xml:space="preserve"><value>Formato de vídeo</value></data>
-  <data name="CodecDesc.Text" xml:space="preserve"><value>Automático elige HEVC cuando el otro equipo lo tiene, y H.264 si no.</value></data>
+  <data name="CodecDesc.Text" xml:space="preserve"><value>Automático elige HEVC cuando los dos equipos pueden usarlo, y H.264 si no.</value></data>
   <data name="CodecAuto.Content" xml:space="preserve"><value>Automático</value></data>
   <data name="VsrTitle.Text" xml:space="preserve"><value>NVIDIA RTX Video Super Resolution</value></data>
   <data name="VsrDesc.Text" xml:space="preserve"><value>Da nitidez a un stream más pequeño que esta pantalla. Necesita una RTX aquí y Super Resolution activado en la app de NVIDIA; el driver decide qué programas lo reciben.</value></data>

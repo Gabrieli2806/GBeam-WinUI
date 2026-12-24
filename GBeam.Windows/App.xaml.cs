@@ -1,4 +1,5 @@
-﻿namespace GBeam.Windows;
+﻿using G2806.Common.Storage;
+namespace GBeam.Windows;
 
 public partial class App : Application
 {
@@ -38,11 +39,9 @@ public partial class App : Application
             MinHeight = 640,
         });
         MainWindow = window;
-        window.AppWindow.Closing += (_, _) =>
-        {
-            StreamRunner.Stop();
-            SettingsService.Instance.Flush();
-        };
+        window.AppWindow.Closing += Window_Closing;
+        StreamRunner.Log = AppLog.Write;
+        StreamRunner.Translate = text => Loc.GetOr(text.Key, text.English);
 
         HostService.Instance.Initialize();
 
@@ -50,12 +49,34 @@ public partial class App : Application
         window.Content = frame;
         ThemeService.Instance.Initialize(window,
             AppearanceValues.ParseTheme(settings.ThemeMode), AppearanceValues.ParseBackdrop(settings.BackdropType));
+        StorageNotice.Attach(window);
         frame.Navigate(typeof(MainPage));
         if (frame.Content is MainPage page)
             window.SetTitleBar(page.TitleBarElement);
 
         SingleInstance.Ready(window);
         window.Activate();
+    }
+
+    /// <summary>
+    /// How long closing the app waits for its stream. Telling the host takes up to 2 s; it can take longer only
+    /// while connecting to one that does not answer, and there nobody is left waiting.
+    /// </summary>
+    private static readonly TimeSpan CloseLimit = TimeSpan.FromSeconds(5);
+
+    private static bool _closing, _mayClose;
+
+    private static async void Window_Closing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
+    {
+        SettingsService.Instance.Flush();
+        if (_mayClose || !StreamSession.Current.IsActive) return;
+        args.Cancel = true;
+        if (_closing) return;
+        _closing = true;
+        if (!await StreamSession.Current.EndAsync(StopReason.AppClosing, CloseLimit))
+            AppLog.Write("Closing without waiting any longer for the stream to end.");
+        _mayClose = true;
+        MainWindow?.Close();
     }
 
     /// <summary>A point in the middle of the app window: the stream opens on that monitor.</summary>

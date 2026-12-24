@@ -6,6 +6,8 @@
 //
 // Threads:
 //   stream thread  - the caller of gb_run(): window, message loop, input, one-second statistics
+//   connect thread - runs the blocking LiStartConnection(), and after a cut asks the host to resume, so the
+//                    window always answers
 //   decoder thread - pulls frames from the protocol library and decodes them
 //   render thread  - video processor blit, overlay, Present
 //   gamepad thread - polls XInput controllers
@@ -42,6 +44,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -50,6 +53,8 @@
 #include <Limelight.h>
 #include <opus_multistream.h>
 #include "engine.h"
+#include "input_state.h"
+#include "stream_logic.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -66,6 +71,9 @@ const UINT kNvStreamExtensionMethodSuperResolution = 0x2;
 
 const UINT_PTR kTimerDuration = 1;
 const UINT_PTR kTimerStats = 2;
+const UINT kMessageConnected = WM_APP + 1;      // LiStartConnection() came back
+const UINT kMessageTerminated = WM_APP + 3;     // the connection ended by itself; wParam is the protocol's code
+const UINT kMessageToggleCapture = WM_APP + 2;  // the Z shortcut, asked for from inside the keyboard hook
 
 struct Frame {
     ComPtr<IMFSample> sample;  // keeps the decoder's texture out of its pool while we use it
@@ -82,14 +90,6 @@ struct Frame {
     int pending = 0;      // frames still waiting in the protocol library when this one was taken
     int lostBefore = 0;   // frames the network lost just before this one
     bool keyFrame = false;
-};
-
-// One presented frame, for the optional per-frame recording (see WriteTrace).
-struct TraceRow {
-    float timeSec, arrivalMs, hostMs, networkMs, queueMs, decodeMs, renderMs, totalMs;
-    int frameNumber, bytes, pending, lostBefore;
-    bool keyFrame;
-    float rttMs, audioQueuedMs;
 };
 
 struct Series {
@@ -121,18 +121,54 @@ struct Window {
     double hostSum = 0, networkSum = 0, decodeSum = 0, renderSum = 0, totalSum = 0;
 };
 
+// The sound output of this PC, as AudioPipe sees it.
+struct WasapiOutput final : gbeam::AudioDevice {
+    ComPtr<IAudioClient> client;
+    ComPtr<IAudioRenderClient> render;
+    int channels = 0, sampleRate = 0;
+    UINT32 bufferFrames = 0;
+    HRESULT lastOpenError = S_OK;
+
+    bool Open() override;
+    void Close() override;
+    bool Queued(uint32_t& frames) override;
+    uint32_t Capacity() override { return bufferFrames; }
+    bool Write(const int16_t* pcm, uint32_t frames) override;
+};
+
+struct EngineCapture final : gbeam::CapturePlatform {
+    HHOOK hook = nullptr;
+
+    bool InstallKeyboardHook() override;
+    void RemoveKeyboardHook() override;
+    void HoldCursor(bool hold) override;
+    void KeepDisplayOn(bool on) override;
+    bool KeyIsDown(uint32_t vk) override;
+};
+
+struct EngineInput final : gbeam::InputSink {
+    void Key(uint32_t vk, bool down, uint8_t flags) override;
+    void Button(int button, bool down) override;
+};
+
 struct Engine {
     GbStartParams params{};
     HWND hwnd = nullptr;
-    HHOOK keyboardHook = nullptr;
+    EngineCapture capturePlatform;
+    EngineInput inputSink;
+    gbeam::CaptureSession capture{capturePlatform, inputSink};  // stream thread only
+    gbeam::ShortcutKeys shortcuts;                              // stream thread only
     FILE* log = nullptr;
     std::mutex logMutex;
     std::atomic<bool> running{false};
     std::atomic<bool> streaming{false};
-    std::atomic<bool> captured{false};
     std::atomic<bool> overlayVisible{false};
     std::atomic<int> connectionPoor{0};
     std::atomic<int> terminationError{0};
+    std::atomic<int> fatalError{0};  // GB_ERROR_*: why this side ended the stream
+    std::atomic<gbeam::Notice> notice{gbeam::Notice::None};
+    std::atomic<bool> redraw{false};      // something over the picture changed: draw the last frame again
+    std::atomic<uint64_t> lastDataMs{0};  // when the host last sent picture or sound
     int failedStage = 0;
     int failedStageError = 0;
 
@@ -145,7 +181,9 @@ struct Engine {
     ComPtr<IDXGISwapChain2> swapChain;
     HANDLE frameLatencyWaitable = nullptr;
     bool tearingSupported = false;
-    UINT outWidth = 0, outHeight = 0;
+    UINT outWidth = 0, outHeight = 0;  // the swap chain's size; the render thread's once it runs
+    gbeam::OutputSize windowSize;
+    HRESULT lastRenderError = S_OK;    // render thread: a failure that repeats is logged once
     std::wstring adapterName;
 
     ComPtr<ID3D11VideoProcessorEnumerator> processorEnum;
@@ -166,7 +204,7 @@ struct Engine {
     ComPtr<ID2D1Bitmap1> d2dTarget;
     ComPtr<ID2D1SolidColorBrush> overlayCard, overlayStroke, overlayTile, overlayPrimary, overlaySecondary, overlayAccent,
         overlayGood, overlayWarn, overlayBad;
-    ComPtr<IDWriteTextFormat> overlayCaption, overlayBody, overlayTitle;
+    ComPtr<IDWriteTextFormat> overlayCaption, overlayBody, overlayTitle, noticeTitle, noticeBody, noticeButton;
     float overlayScale = 1;
 
     // Video decoder
@@ -175,6 +213,24 @@ struct Engine {
     std::wstring decoderName;
     int videoFormat = 0, videoWidth = 0, videoHeight = 0, videoFps = 0;
     std::thread decodeThread, renderThread, gamepadThread;
+    std::atomic<bool> padsRunning{false};
+    std::atomic<bool> newDecoder{false};         // the render thread still holds the pictures of the old one
+    std::atomic<int> connectionFrames{0};        // received on this connection
+
+    // The link to the host. Stream thread only, except what the connect thread uses while it runs.
+    gbeam::LinkPolicy link{false};
+    std::unique_ptr<gbeam::Connector> connector;
+    bool connectAnswered = false;                // the window got kMessageConnected
+    bool everConnected = false, recapture = false;
+    std::optional<int> earlyTermination;         // came before the window knew it was connected
+    gbeam::EndedBy endedBy = gbeam::EndedBy::Unknown;
+    int reconnections = 0;
+    SERVER_INFORMATION server{};
+    STREAM_CONFIGURATION config{};
+    CONNECTION_LISTENER_CALLBACKS listener{};
+    DECODER_RENDERER_CALLBACKS video{};
+    AUDIO_RENDERER_CALLBACKS audioCallbacks{};
+    GbSession session{};
     std::atomic<bool> decoderRunning{false};
     int lastFrameNumber = 0;
     uint64_t lastArrivalUs = 0;
@@ -188,11 +244,12 @@ struct Engine {
     HANDLE frameEvent = nullptr;
 
     // Audio
-    ComPtr<IAudioClient> audioClient;
-    ComPtr<IAudioRenderClient> audioRender;
+    WasapiOutput audioOutput;
+    gbeam::AudioPipe audio{audioOutput, 48000 * 40 / 1000};  // with more than 40 ms waiting, packets are dropped
+    ComPtr<IMMDeviceEnumerator> audioDevices;
+    ComPtr<IMMNotificationClient> audioWatcher;
     OpusMSDecoder* opus = nullptr;
     int audioChannels = 0, audioSamplesPerFrame = 0;
-    UINT32 audioBufferFrames = 0;
     std::vector<opus_int16> audioPcm;
 
     // Statistics
@@ -204,13 +261,17 @@ struct Engine {
     uint64_t firstPresentUs = 0, lastPresentUs = 0;
     Series receiveMs, queueMs, decodeMs, renderMs, gpuCompleteMs, clientTotalMs, hostMs, arrivalMs;
     bool dumped = false;
-    std::vector<TraceRow> trace;
+    std::unique_ptr<gbeam::RecordingWriter> recording;
     std::atomic<float> lastRttMs{0}, audioQueuedMs{0};
     uint64_t firstArrivalUs = 0;
 };
 
+// The same numbers are checked on the C# side (EngineContractTests).
+static_assert(sizeof(GbStartParams) == 168 && sizeof(GbSession) == 276);
+
 Engine* g = nullptr;
 std::mutex gMutex;  // guards the g pointer for gb_stop / gb_get_stats from other threads
+int gStopRequested = 0;  // under gMutex: the GB_END_* of a gb_stop() since gb_prepare(), even with no engine yet
 
 void Log(const char* format, ...) {
     if (!g || !g->log) return;
@@ -244,9 +305,85 @@ const char* CodecName(int format) {
 
 bool Interactive() { return g->params.durationSec <= 0; }
 
+// Closes the window, which ends the stream, and says who asked. Any thread; the first to arrive counts.
+void RequestEnd(gbeam::EndedBy by) { PostMessageW(g->hwnd, WM_CLOSE, (WPARAM)by, 0); }
+
+// Stream thread.
+void NoteEnd(gbeam::EndedBy by) {
+    g->link.End();
+    if (g->endedBy != gbeam::EndedBy::Unknown) return;
+    g->endedBy = by;
+    Log("Stream ended by: %s", gbeam::EndedByName(by));
+}
+
+// Ends the stream for a reason of our own. Any thread; the first reason stays.
+void EndStream(int reason, const char* why) {
+    int none = 0;
+    if (!g->fatalError.compare_exchange_strong(none, reason)) return;
+    Log("Ending the stream: %s", why);
+    RequestEnd(gbeam::EndedBy::Error);
+}
+
+// Draws the last picture again, for a change that cannot wait for a new frame: a still desktop or a cut
+// connection sends none.
+void RequestRedraw() {
+    g->redraw = true;
+    if (g->frameEvent) SetEvent(g->frameEvent);
+}
+
+const wchar_t* Text(GbText id) {
+    const wchar_t* text = g->params.texts ? g->params.texts[id] : nullptr;
+    return text ? text : L"";
+}
+
+// True (and the stream is ending) when a failed call means the graphics device is gone. Nothing
+// drawn or decoded after that can work, so going on would leave a frozen picture.
+bool EndIfDeviceLost(HRESULT hr) {
+    HRESULT reason = g->device ? g->device->GetDeviceRemovedReason() : S_OK;
+    if (!gbeam::IsDeviceLost(hr, reason)) return false;
+    char why[96];
+    snprintf(why, sizeof(why), "the graphics device was lost (0x%08lx, reason 0x%08lx)", hr, reason);
+    EndStream(GB_ERROR_GPU_LOST, why);
+    return true;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Direct3D
 // ---------------------------------------------------------------------------------------------
+
+// The part of the overlay that belongs to one size of the back buffer: its target and its fonts.
+bool CreateOverlayTarget() {
+    ComPtr<IDXGISurface> surface;
+    if (FAILED(g->swapChain->GetBuffer(0, IID_PPV_ARGS(&surface)))) return false;
+    D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0f, 96.0f);
+    if (FAILED(g->d2d->CreateBitmapFromDxgiSurface(surface.Get(), &properties, &g->d2dTarget))) return false;
+    g->d2d->SetTarget(g->d2dTarget.Get());
+
+    ComPtr<IDWriteFactory> dwrite;
+    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), &dwrite))) return true;
+    // Sizes follow the WinUI type ramp (caption 12, body 14, subtitle 20), scaled to the output.
+    g->overlayScale = gbeam::OverlayScale(g->outHeight);
+    auto format = [&](const wchar_t* family, DWRITE_FONT_WEIGHT weight, float size, ComPtr<IDWriteTextFormat>& out) {
+        out.Reset();
+        dwrite->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                 size * g->overlayScale, L"en-us", &out);
+        if (out) out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    };
+    format(L"Segoe UI Variable Small", DWRITE_FONT_WEIGHT_NORMAL, 12, g->overlayCaption);
+    format(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_SEMI_BOLD, 14, g->overlayBody);
+    format(L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD, 20, g->overlayTitle);
+    format(L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD, 20, g->noticeTitle);
+    format(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 14, g->noticeBody);
+    format(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_SEMI_BOLD, 14, g->noticeButton);
+    for (auto* centred : {g->noticeTitle.Get(), g->noticeBody.Get(), g->noticeButton.Get()}) {
+        if (centred) centred->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    if (g->noticeBody) g->noticeBody->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    if (g->noticeButton) g->noticeButton->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    return true;
+}
 
 void InitOverlay() {
     ComPtr<ID2D1Factory1> factory;
@@ -257,16 +394,10 @@ void InitOverlay() {
     if (FAILED(g->device.As(&dxgiDevice)) || FAILED(factory->CreateDevice(dxgiDevice.Get(), &d2dDevice))) return;
     if (FAILED(d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &g->d2d))) return;
 
-    ComPtr<IDXGISurface> surface;
-    if (FAILED(g->swapChain->GetBuffer(0, IID_PPV_ARGS(&surface)))) return;
-    D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
-        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0f, 96.0f);
-    if (FAILED(g->d2d->CreateBitmapFromDxgiSurface(surface.Get(), &properties, &g->d2dTarget))) {
+    if (!CreateOverlayTarget()) {
         g->d2d.Reset();
         return;
     }
-    g->d2d->SetTarget(g->d2dTarget.Get());
 
     // The dark-theme colours of the app's cards, so the overlay reads as part of the same family.
     auto brush = [](UINT32 rgb, float alpha, ComPtr<ID2D1SolidColorBrush>& out) {
@@ -281,38 +412,37 @@ void InitOverlay() {
     brush(0x6CCB5F, 1.00f, g->overlayGood);
     brush(0xFCE100, 1.00f, g->overlayWarn);
     brush(0xFF99A4, 1.00f, g->overlayBad);
-
-    ComPtr<IDWriteFactory> dwrite;
-    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), &dwrite))) return;
-    // Sizes follow the WinUI type ramp (caption 12, body 14, subtitle 20), scaled to the output.
-    g->overlayScale = std::max(1.0f, g->outHeight / 1080.0f);
-    auto format = [&](const wchar_t* family, DWRITE_FONT_WEIGHT weight, float size, ComPtr<IDWriteTextFormat>& out) {
-        dwrite->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                 size * g->overlayScale, L"en-us", &out);
-        if (out) out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    };
-    format(L"Segoe UI Variable Small", DWRITE_FONT_WEIGHT_NORMAL, 12, g->overlayCaption);
-    format(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_SEMI_BOLD, 14, g->overlayBody);
-    format(L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD, 20, g->overlayTitle);
 }
+
+UINT SwapChainFlags() {
+    return DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT |
+           (g->tearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
+}
+
+// A device on the discrete GPU: it drives the display and it is the one with the video features.
+HRESULT CreateDevice(ID3D11Device** device, ID3D11DeviceContext** context, std::wstring* name) {
+    ComPtr<IDXGIFactory6> factory;
+    HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
+    if (FAILED(hr)) return hr;
+    ComPtr<IDXGIAdapter1> adapter;
+    factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter));
+    if (adapter && name) {
+        DXGI_ADAPTER_DESC1 desc{};
+        adapter->GetDesc1(&desc);
+        *name = desc.Description;
+    }
+    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+    UINT flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    return D3D11CreateDevice(adapter.Get(), adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, flags,
+                             levels, ARRAYSIZE(levels), D3D11_SDK_VERSION, device, nullptr, context);
+}
+
 bool InitDirect3D() {
     ComPtr<IDXGIFactory6> factory;
     HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
     if (FAILED(hr)) { Log("CreateDXGIFactory1 failed 0x%08lx", hr); return false; }
 
-    // The discrete GPU: it drives the display and it is the one with the video features.
-    ComPtr<IDXGIAdapter1> adapter;
-    factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter));
-    if (adapter) {
-        DXGI_ADAPTER_DESC1 desc{};
-        adapter->GetDesc1(&desc);
-        g->adapterName = desc.Description;
-    }
-
-    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
-    UINT flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-    hr = D3D11CreateDevice(adapter.Get(), adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, flags,
-                           levels, ARRAYSIZE(levels), D3D11_SDK_VERSION, &g->device, nullptr, &g->context);
+    hr = CreateDevice(&g->device, &g->context, &g->adapterName);
     if (FAILED(hr)) { Log("D3D11CreateDevice failed 0x%08lx", hr); return false; }
 
     // The decoder, the renderer and Direct2D share the immediate context across threads.
@@ -345,8 +475,7 @@ bool InitDirect3D() {
     desc.Scaling = DXGI_SCALING_STRETCH;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-    desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT |
-                 (g->tearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
+    desc.Flags = SwapChainFlags();
 
     ComPtr<IDXGISwapChain1> swapChain1;
     hr = factory->CreateSwapChainForHwnd(g->device.Get(), g->hwnd, &desc, nullptr, nullptr, &swapChain1);
@@ -376,10 +505,10 @@ void ApplySuperResolution() {
     Log("NVIDIA super resolution %s -> driver answered 0x%08lx", g->params.vsr ? "requested" : "disabled", g->vsrResult);
 }
 
-bool EnsureProcessor(ID3D11Texture2D* texture) {
+HRESULT EnsureProcessor(ID3D11Texture2D* texture) {
     D3D11_TEXTURE2D_DESC textureDesc{};
     texture->GetDesc(&textureDesc);
-    if (g->processor && g->processorInWidth == textureDesc.Width && g->processorInHeight == textureDesc.Height) return true;
+    if (g->processor && g->processorInWidth == textureDesc.Width && g->processorInHeight == textureDesc.Height) return S_OK;
 
     g->processor.Reset();
     g->processorEnum.Reset();
@@ -398,15 +527,16 @@ bool EnsureProcessor(ID3D11Texture2D* texture) {
 
     HRESULT hr = g->videoDevice->CreateVideoProcessorEnumerator(&content, &g->processorEnum);
     if (SUCCEEDED(hr)) hr = g->videoDevice->CreateVideoProcessor(g->processorEnum.Get(), 0, &g->processor);
-    if (FAILED(hr)) { Log("Creating the video processor failed 0x%08lx", hr); return false; }
+    if (FAILED(hr)) return hr;
 
     // With a flip-model swap chain, buffer 0 is always the current back buffer.
     ComPtr<ID3D11Texture2D> backBuffer;
-    g->swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
+    hr = g->swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
+    if (FAILED(hr)) return hr;
     D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC outputDesc{};
     outputDesc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
     hr = g->videoDevice->CreateVideoProcessorOutputView(backBuffer.Get(), g->processorEnum.Get(), &outputDesc, &g->outputView);
-    if (FAILED(hr)) { Log("Creating the output view failed 0x%08lx", hr); return false; }
+    if (FAILED(hr)) return hr;
 
     ID3D11VideoProcessor* vp = g->processor.Get();
     g->videoContext->VideoProcessorSetStreamFrameFormat(vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
@@ -418,11 +548,8 @@ bool EnsureProcessor(ID3D11Texture2D* texture) {
     g->videoContext->VideoProcessorSetStreamSourceRect(vp, 0, TRUE, &source);
 
     // Keep the aspect ratio, centred.
-    double scale = std::min((double)g->outWidth / g->videoWidth, (double)g->outHeight / g->videoHeight);
-    LONG w = (LONG)(g->videoWidth * scale + 0.5), h = (LONG)(g->videoHeight * scale + 0.5);
-    RECT dest{((LONG)g->outWidth - w) / 2, ((LONG)g->outHeight - h) / 2, 0, 0};
-    dest.right = dest.left + w;
-    dest.bottom = dest.top + h;
+    gbeam::PictureRect fit = gbeam::FitPicture(g->videoWidth, g->videoHeight, (int)g->outWidth, (int)g->outHeight);
+    RECT dest{fit.left, fit.top, fit.left + fit.width, fit.top + fit.height};
     g->videoContext->VideoProcessorSetStreamDestRect(vp, 0, TRUE, &dest);
     RECT target{0, 0, (LONG)g->outWidth, (LONG)g->outHeight};
     g->videoContext->VideoProcessorSetOutputTargetRect(vp, TRUE, &target);
@@ -438,25 +565,75 @@ bool EnsureProcessor(ID3D11Texture2D* texture) {
 
     g->processorInWidth = textureDesc.Width;
     g->processorInHeight = textureDesc.Height;
-    Log("Video processor: decoder surface %ux%u, picture %dx%d -> %ldx%ld on %ux%u", textureDesc.Width, textureDesc.Height,
-        g->videoWidth, g->videoHeight, w, h, g->outWidth, g->outHeight);
+    Log("Video processor: decoder surface %ux%u, picture %dx%d -> %dx%d on %ux%u", textureDesc.Width, textureDesc.Height,
+        g->videoWidth, g->videoHeight, fit.width, fit.height, g->outWidth, g->outHeight);
     ApplySuperResolution();
-    return true;
+    return S_OK;
 }
 
-ID3D11VideoProcessorInputView* GetInputView(const Frame& frame) {
+HRESULT GetInputView(const Frame& frame, ID3D11VideoProcessorInputView** out) {
     for (auto& entry : g->inputViews) {
-        if (entry.texture == frame.texture.Get() && entry.index == frame.index) return entry.view.Get();
+        if (entry.texture == frame.texture.Get() && entry.index == frame.index) {
+            *out = entry.view.Get();
+            return S_OK;
+        }
     }
     D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC desc{};
     desc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
     desc.Texture2D.ArraySlice = frame.index;
     ComPtr<ID3D11VideoProcessorInputView> view;
     HRESULT hr = g->videoDevice->CreateVideoProcessorInputView(frame.texture.Get(), g->processorEnum.Get(), &desc, &view);
-    if (FAILED(hr)) { Log("Creating an input view failed 0x%08lx", hr); return nullptr; }
+    if (FAILED(hr)) return hr;
     if (g->inputViews.size() > 64) g->inputViews.clear();
     g->inputViews.push_back({frame.texture.Get(), frame.index, view});
-    return view.Get();
+    *out = view.Get();
+    return S_OK;
+}
+
+// Draws a decoded picture on the back buffer.
+HRESULT DrawPicture(const Frame& frame) {
+    HRESULT hr = EnsureProcessor(frame.texture.Get());
+    if (FAILED(hr)) return hr;
+    D3D11_VIDEO_PROCESSOR_STREAM stream{};
+    stream.Enable = TRUE;
+    hr = GetInputView(frame, &stream.pInputSurface);
+    if (FAILED(hr)) return hr;
+    return g->videoContext->VideoProcessorBlt(g->processor.Get(), g->outputView.Get(), 0, 1, &stream);
+}
+
+HRESULT PresentPicture() {
+    bool vsync = g->params.presentMode == 1;
+    bool tear = !vsync && g->tearingSupported;
+    return g->swapChain->Present(vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
+}
+
+// Gives the swap chain the window's current size, so the picture keeps its proportions instead of
+// being stretched. S_FALSE when there was nothing to do. Render thread, between two frames.
+HRESULT FollowWindowSize() {
+    auto size = g->windowSize.ChangedFrom({g->outWidth, g->outHeight});
+    if (!size) return S_FALSE;
+
+    // ResizeBuffers refuses while anything still refers to the old back buffer.
+    g->outputView.Reset();
+    g->processor.Reset();
+    g->processorEnum.Reset();
+    g->inputViews.clear();
+    if (g->d2d) g->d2d->SetTarget(nullptr);
+    g->d2dTarget.Reset();
+    g->context->Flush();
+    HRESULT hr = g->swapChain->ResizeBuffers(0, size->width, size->height, DXGI_FORMAT_UNKNOWN, SwapChainFlags());
+    if (FAILED(hr)) return hr;
+    g->outWidth = size->width;
+    g->outHeight = size->height;
+    if (g->d2d && !CreateOverlayTarget()) g->d2d.Reset();
+    return S_OK;
+}
+
+// True when the render thread has to stop. A failure that repeats on every frame is logged once.
+bool RenderFailed(const char* what, HRESULT hr) {
+    if (hr != g->lastRenderError) Log("%s failed 0x%08lx", what, hr);
+    g->lastRenderError = hr;
+    return EndIfDeviceLost(hr);
 }
 
 // The statistics card: a header with what is being streamed and a grid of small tiles, in the
@@ -472,7 +649,7 @@ void DrawOverlay() {
 
     const float k = g->overlayScale;
     const float margin = 16 * k, pad = 16 * k, gap = 8 * k;
-    const float tileW = 112 * k, tileH = 54 * k, headerH = 30 * k;
+    const float tileW = 134 * k, tileH = 54 * k, headerH = 30 * k;
     const int columns = 4, rows = 2;
     const float cardW = pad * 2 + tileW * columns + gap * (columns - 1);
     const float cardH = pad * 2 + headerH + gap + tileH * rows + gap * (rows - 1);
@@ -491,20 +668,20 @@ void DrawOverlay() {
         tiles[i].brush = brush;
         swprintf(tiles[i].value, ARRAYSIZE(tiles[i].value), format, a, b);
     };
-    set(0, L"Frames per second", slow ? g->overlayWarn.Get() : normal, L"%.0f / %.0f", s.incomingFps, (double)s.fps);
-    set(1, L"Other computer", normal, L"%.1f ms", s.hostMs);
-    set(2, L"Network", s.rttMs > 20 ? g->overlayWarn.Get() : normal, L"%.0f ms", s.rttMs);
-    set(3, L"Bitrate", normal, L"%.1f Mbps", s.bitrateMbps);
-    set(4, L"Decoding", s.decodeMs > frameMs / 2 ? g->overlayWarn.Get() : normal, L"%.1f ms", s.decodeMs);
-    set(5, L"Showing", s.renderMs > frameMs / 2 ? g->overlayWarn.Get() : normal, L"%.1f ms", s.renderMs);
-    set(6, L"Frame pacing", s.arrivalJitterMs > frameMs / 2 ? g->overlayWarn.Get() : normal, L"\u00B1%.1f ms", s.arrivalJitterMs);
-    set(7, L"Frames lost", s.framesLostNetwork > 0 ? g->overlayBad.Get() : normal, L"%.0f", (double)s.framesLostNetwork);
+    set(0, Text(GB_TEXT_FPS), slow ? g->overlayWarn.Get() : normal, L"%.0f / %.0f", s.incomingFps, (double)s.fps);
+    set(1, Text(GB_TEXT_HOST), normal, L"%.1f ms", s.hostMs);
+    set(2, Text(GB_TEXT_NETWORK), s.rttMs > 20 ? g->overlayWarn.Get() : normal, L"%.0f ms", s.rttMs);
+    set(3, Text(GB_TEXT_BITRATE), normal, L"%.1f Mbps", s.bitrateMbps);
+    set(4, Text(GB_TEXT_DECODING), s.decodeMs > frameMs / 2 ? g->overlayWarn.Get() : normal, L"%.1f ms", s.decodeMs);
+    set(5, Text(GB_TEXT_SHOWING), s.renderMs > frameMs / 2 ? g->overlayWarn.Get() : normal, L"%.1f ms", s.renderMs);
+    set(6, Text(GB_TEXT_PACING), s.arrivalJitterMs > frameMs / 2 ? g->overlayWarn.Get() : normal, L"\u00B1%.1f ms", s.arrivalJitterMs);
+    set(7, Text(GB_TEXT_LOST_FRAMES), s.framesLostNetwork > 0 ? g->overlayBad.Get() : normal, L"%.0f", (double)s.framesLostNetwork);
 
     wchar_t title[96];
     swprintf(title, ARRAYSIZE(title), L"%d \u00D7 %d  \u00B7  %hs%ls", s.width, s.height, CodecName(g->videoFormat),
              g->params.vsr ? L"  \u00B7  VSR" : L"");
     ID2D1SolidColorBrush* state = s.connectionPoor ? g->overlayBad.Get() : slow ? g->overlayWarn.Get() : g->overlayGood.Get();
-    const wchar_t* stateText = s.connectionPoor ? L"Poor connection" : slow ? L"Below target" : L"Steady";
+    const wchar_t* stateText = Text(s.connectionPoor ? GB_TEXT_POOR : slow ? GB_TEXT_BELOW_TARGET : GB_TEXT_STEADY);
 
     g->d2d->BeginDraw();
     g->d2d->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
@@ -538,6 +715,60 @@ void DrawOverlay() {
     }
     g->d2d->EndDraw();
 }
+
+// A pill at the top for a bad connection; for a cut one, a card in the middle with the picture darkened.
+void DrawNotice(gbeam::Notice notice) {
+    if (notice == gbeam::Notice::None || !g->d2d || !g->overlayCaption || !g->noticeTitle || !g->noticeBody || !g->noticeButton) return;
+    const float k = g->overlayScale;
+    auto text = [](const wchar_t* words, IDWriteTextFormat* format, const D2D1_RECT_F& box, ID2D1SolidColorBrush* brush) {
+        g->d2d->DrawText(words, (UINT32)wcslen(words), format, box, brush);
+    };
+    auto rect = [](const gbeam::NoticeCard::Box& box) { return D2D1::RectF(box.left, box.top, box.right, box.bottom); };
+
+    g->d2d->BeginDraw();
+    g->d2d->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    if (notice == gbeam::Notice::Poor || notice == gbeam::Notice::NoSignal) {
+        const float width = 220 * k, height = 32 * k, left = (g->outWidth - width) / 2;
+        const float top = g->overlayVisible ? g->outHeight - height - 16 * k : 16 * k;  // the statistics have the top
+        D2D1_RECT_F pill = D2D1::RectF(left, top, left + width, top + height);
+        g->d2d->FillRoundedRectangle(D2D1::RoundedRect(pill, height / 2, height / 2), g->overlayCard.Get());
+        g->d2d->DrawRoundedRectangle(D2D1::RoundedRect(pill, height / 2, height / 2), g->overlayStroke.Get(), 1 * k);
+        ID2D1SolidColorBrush* dot = notice == gbeam::Notice::Poor ? g->overlayWarn.Get() : g->overlayBad.Get();
+        g->d2d->FillEllipse(D2D1::Ellipse(D2D1::Point2F(left + 18 * k, top + height / 2), 4 * k, 4 * k), dot);
+        text(Text(notice == gbeam::Notice::Poor ? GB_TEXT_POOR : GB_TEXT_NO_SIGNAL), g->noticeButton.Get(),
+             D2D1::RectF(left + 26 * k, top, left + width - 10 * k, top + height), g->overlayPrimary.Get());
+    } else {
+        const bool lost = notice == gbeam::Notice::Lost;
+        const gbeam::NoticeCard layout = gbeam::LayOutNotice(g->outWidth, g->outHeight, lost);
+        ComPtr<ID2D1SolidColorBrush> shade;
+        if (SUCCEEDED(g->d2d->CreateSolidColorBrush(D2D1::ColorF(0x000000, 0.45f), &shade)))
+            g->d2d->FillRectangle(D2D1::RectF(0, 0, (float)g->outWidth, (float)g->outHeight), shade.Get());
+        D2D1_ROUNDED_RECT card = D2D1::RoundedRect(rect(layout.card), 8 * k, 8 * k);
+        g->d2d->FillRoundedRectangle(card, g->overlayCard.Get());
+        g->d2d->DrawRoundedRectangle(card, g->overlayStroke.Get(), 1 * k);
+        text(Text(lost ? GB_TEXT_CUT : GB_TEXT_RECONNECTING), g->noticeTitle.Get(), rect(layout.title), g->overlayPrimary.Get());
+        text(Text(lost ? GB_TEXT_CUT_BODY : GB_TEXT_RECONNECTING_BODY), g->noticeBody.Get(), rect(layout.body), g->overlaySecondary.Get());
+        if (lost) {
+            ComPtr<ID2D1SolidColorBrush> onAccent;
+            g->d2d->CreateSolidColorBrush(D2D1::ColorF(0x000000), &onAccent);
+            g->d2d->FillRoundedRectangle(D2D1::RoundedRect(rect(layout.retry), 4 * k, 4 * k), g->overlayAccent.Get());
+            if (onAccent) text(Text(GB_TEXT_RETRY), g->noticeButton.Get(), rect(layout.retry), onAccent.Get());
+            g->d2d->FillRoundedRectangle(D2D1::RoundedRect(rect(layout.end), 4 * k, 4 * k), g->overlayTile.Get());
+            g->d2d->DrawRoundedRectangle(D2D1::RoundedRect(rect(layout.end), 4 * k, 4 * k), g->overlayStroke.Get(), 1 * k);
+            text(Text(GB_TEXT_END), g->noticeButton.Get(), rect(layout.end), g->overlayPrimary.Get());
+        }
+    }
+    g->d2d->EndDraw();
+}
+
+// What goes over the picture, statistics and notice.
+void DrawOver() {
+    gbeam::Notice notice = g->notice;
+    bool cut = notice == gbeam::Notice::Reconnecting || notice == gbeam::Notice::Lost;
+    if (g->overlayVisible && !cut) DrawOverlay();
+    DrawNotice(notice);
+}
+
 bool SavePng(const std::wstring& path, const BYTE* pixels, UINT width, UINT height, UINT stride) {
     ComPtr<IWICImagingFactory> wic;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) return false;
@@ -606,7 +837,36 @@ void RenderLoop() {
     bool vsync = g->params.presentMode == 1;
     Frame previous;  // the frame on screen stays referenced until the next one replaces it
     while (g->running) {
-        if (WaitForSingleObject(g->frameEvent, 50) != WAIT_OBJECT_0) continue;
+        bool signalled = WaitForSingleObject(g->frameEvent, 50) == WAIT_OBJECT_0;
+        HRESULT resized = FollowWindowSize();
+        if (FAILED(resized)) {
+            if (RenderFailed("Resizing the picture", resized)) break;
+            continue;
+        }
+        if (g->newDecoder.exchange(false)) g->inputViews.clear();
+        bool redraw = g->redraw.exchange(false) || resized == S_OK;
+        {
+            std::lock_guard<std::mutex> lock(g->frameMutex);
+            if (g->hasPendingFrame) redraw = false;  // it is about to be drawn, with everything that goes over it
+        }
+        if (redraw && !previous.texture && g->d2d && g->notice != gbeam::Notice::None) {
+            // Connected, but no picture has come yet: the notice goes over black.
+            g->d2d->BeginDraw();
+            g->d2d->Clear(D2D1::ColorF(0x000000));
+            g->d2d->EndDraw();
+            DrawNotice(g->notice);
+            HRESULT shown = PresentPicture();
+            if (FAILED(shown) && RenderFailed("Present", shown)) break;
+        }
+        if (redraw && previous.texture) {
+            // Nothing new to show, so the last frame is drawn again: at the new size, with the new notice.
+            if (vsync && g->frameLatencyWaitable) WaitForSingleObject(g->frameLatencyWaitable, 100);
+            HRESULT again = DrawPicture(previous);
+            if (SUCCEEDED(again)) DrawOver();
+            if (SUCCEEDED(again)) again = PresentPicture();
+            if (FAILED(again) && RenderFailed("Redrawing the picture", again)) break;
+        }
+        if (!signalled) continue;
         {
             // The event can outlive its frame (a newer frame replaced it and was already shown).
             // Waiting on the swap chain without presenting afterwards would eat its signal and
@@ -627,16 +887,9 @@ void RenderLoop() {
         }
 
         uint64_t blitStartUs = LiGetMicroseconds();
-        if (!EnsureProcessor(frame.texture.Get())) continue;
-        ID3D11VideoProcessorInputView* inputView = GetInputView(frame);
-        if (!inputView) continue;
-
-        D3D11_VIDEO_PROCESSOR_STREAM stream{};
-        stream.Enable = TRUE;
-        stream.pInputSurface = inputView;
-        HRESULT hr = g->videoContext->VideoProcessorBlt(g->processor.Get(), g->outputView.Get(), 0, 1, &stream);
+        HRESULT hr = DrawPicture(frame);
         if (FAILED(hr)) {
-            Log("VideoProcessorBlt failed 0x%08lx", hr);
+            if (RenderFailed("Drawing the picture", hr)) break;
             continue;
         }
 
@@ -655,20 +908,20 @@ void RenderLoop() {
             gpuCompleteMs = (LiGetMicroseconds() - submittedUs) / 1000.0f;
         }
 
-        if (g->overlayVisible) DrawOverlay();
+        DrawOver();
         if (!g->dumped && g->params.dumpPrefix && !Interactive() && g->firstPresentUs &&
             blitStartUs - g->firstPresentUs >= (uint64_t)g->params.dumpAfterSec * 1000000) {
             g->dumped = true;
             DumpBackBuffer();
         }
 
-        bool tear = !vsync && g->tearingSupported;
-        hr = g->swapChain->Present(vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
+        hr = PresentPicture();
         uint64_t presentedUs = LiGetMicroseconds();
         if (FAILED(hr)) {
-            Log("Present failed 0x%08lx", hr);
+            if (RenderFailed("Present", hr)) break;
             continue;
         }
+        g->lastRenderError = S_OK;
 
         g->framesRendered++;
         if (!g->firstPresentUs) g->firstPresentUs = presentedUs;
@@ -691,11 +944,15 @@ void RenderLoop() {
                 w.hostSamples++;
             }
         }
-        if (g->params.tracePath && g->trace.size() < 4000000) {
-            g->trace.push_back({(frame.enqueueUs - g->firstArrivalUs) / 1e6f, frame.arrivalMs, frame.hostMs, networkMs,
-                                (frame.decodeStartUs - frame.enqueueUs) / 1000.0f, decodeMs, renderMs, totalMs,
-                                frame.frameNumber, frame.bytes, frame.pending, frame.lostBefore, frame.keyFrame,
-                                g->lastRttMs.load(), g->audioQueuedMs.load()});
+        if (g->recording) {
+            // One line per presented frame, from the very first one, so a stutter can be traced to the part
+            // that caused it (host, network, queue, decoder or presentation).
+            char line[256];
+            int length = snprintf(line, sizeof(line), "%.4f,%d,%.3f,%.1f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%d,%.0f,%.1f\n",
+                                  (frame.enqueueUs - g->firstArrivalUs) / 1e6, frame.frameNumber, frame.arrivalMs, frame.hostMs, networkMs,
+                                  (frame.decodeStartUs - frame.enqueueUs) / 1000.0f, decodeMs, renderMs, totalMs, frame.bytes, frame.pending,
+                                  frame.lostBefore, frame.keyFrame ? 1 : 0, g->lastRttMs.load(), g->audioQueuedMs.load());
+            if (length > 0 && length < (int)sizeof(line)) g->recording->Add({line, (size_t)length});
         }
         // The first second includes decoder warm-up and the first key frame; leave it out.
         if (g->framesRendered > g->videoFps) {
@@ -730,34 +987,8 @@ bool SelectDecoderOutputType() {
     return fallback && SUCCEEDED(g->decoder->SetOutputType(0, fallback.Get(), 0));
 }
 
-bool CreateDecoder() {
-    GUID subtype = MFVideoFormat_H264;
-    if (g->videoFormat & VIDEO_FORMAT_MASK_H265) subtype = MFVideoFormat_HEVC;
-    if (g->videoFormat & VIDEO_FORMAT_MASK_AV1) subtype = MFVideoFormat_AV1;
-
-    MFT_REGISTER_TYPE_INFO inputInfo{MFMediaType_Video, subtype};
-    IMFActivate** activates = nullptr;
-    UINT32 count = 0;
-    HRESULT hr = MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER, MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER, &inputInfo, nullptr,
-                           &activates, &count);
-    if (FAILED(hr) || count == 0) {
-        Log("Windows has no %s decoder installed (0x%08lx)", CodecName(g->videoFormat), hr);
-        return false;
-    }
-    for (UINT32 i = 0; i < count; i++) {
-        if (!g->decoder && SUCCEEDED(activates[i]->ActivateObject(IID_PPV_ARGS(&g->decoder)))) {
-            WCHAR* name = nullptr;
-            UINT32 length = 0;
-            if (SUCCEEDED(activates[i]->GetAllocatedString(MFT_FRIENDLY_NAME_Attribute, &name, &length))) {
-                g->decoderName = name;
-                CoTaskMemFree(name);
-            }
-        }
-        activates[i]->Release();
-    }
-    CoTaskMemFree(activates);
-    if (!g->decoder) { Log("Could not activate a %s decoder", CodecName(g->videoFormat)); return false; }
-
+// Sets up one of the installed decoders; false when it cannot decode this stream on the GPU.
+bool SetUpDecoder(REFGUID subtype) {
     ComPtr<IMFAttributes> attributes;
     if (SUCCEEDED(g->decoder->GetAttributes(&attributes))) {
         attributes->SetUINT32(kLowLatencyMode, TRUE);
@@ -765,7 +996,7 @@ bool CreateDecoder() {
         attributes->GetUINT32(MF_SA_D3D11_AWARE, &d3dAware);
         if (!d3dAware) { Log("Decoder '%s' cannot decode on the GPU", Narrow(g->decoderName).c_str()); return false; }
     }
-    hr = g->decoder->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, (ULONG_PTR)g->deviceManager.Get());
+    HRESULT hr = g->decoder->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, (ULONG_PTR)g->deviceManager.Get());
     if (FAILED(hr)) { Log("Decoder refused the D3D11 device 0x%08lx", hr); return false; }
 
     ComPtr<IMFMediaType> inputType;
@@ -788,6 +1019,45 @@ bool CreateDecoder() {
     return true;
 }
 
+// The decoders Windows has for a codec, best first. The caller owns every reference.
+std::vector<ComPtr<IMFActivate>> FindDecoders(REFGUID subtype) {
+    MFT_REGISTER_TYPE_INFO inputInfo{MFMediaType_Video, subtype};
+    IMFActivate** activates = nullptr;
+    UINT32 count = 0;
+    std::vector<ComPtr<IMFActivate>> found;
+    if (FAILED(MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER, MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER, &inputInfo, nullptr,
+                         &activates, &count))) return found;
+    for (UINT32 i = 0; i < count; i++) {
+        found.emplace_back();
+        found.back().Attach(activates[i]);
+    }
+    CoTaskMemFree(activates);
+    return found;
+}
+
+bool CreateDecoder() {
+    GUID subtype = MFVideoFormat_H264;
+    if (g->videoFormat & VIDEO_FORMAT_MASK_H265) subtype = MFVideoFormat_HEVC;
+    if (g->videoFormat & VIDEO_FORMAT_MASK_AV1) subtype = MFVideoFormat_AV1;
+
+    auto candidates = FindDecoders(subtype);
+    if (candidates.empty()) Log("Windows has no %s decoder installed", CodecName(g->videoFormat));
+    for (auto& candidate : candidates) {
+        if (FAILED(candidate->ActivateObject(IID_PPV_ARGS(&g->decoder)))) continue;
+        g->decoderName.clear();
+        WCHAR* name = nullptr;
+        UINT32 length = 0;
+        if (SUCCEEDED(candidate->GetAllocatedString(MFT_FRIENDLY_NAME_Attribute, &name, &length))) {
+            g->decoderName = name;
+            CoTaskMemFree(name);
+        }
+        if (SetUpDecoder(subtype)) return true;
+        g->decoder.Reset();
+        candidate->ShutdownObject();
+    }
+    return false;
+}
+
 void PublishFrame(Frame&& frame) {
     {
         std::lock_guard<std::mutex> lock(g->frameMutex);
@@ -798,8 +1068,27 @@ void PublishFrame(Frame&& frame) {
     SetEvent(g->frameEvent);
 }
 
-void DrainDecoder(const Frame& meta) {
-    for (int guard = 0; guard < 8; guard++) {
+// The Media Foundation decoder with one compressed frame, as gbeam::DecodeOne drives it.
+struct MftDecoder {
+    IMFSample* input;
+    const Frame& meta;
+
+    gbeam::Feed Feed() {
+        HRESULT hr = g->decoder->ProcessInput(0, input, 0);
+        if (hr == MF_E_NOTACCEPTING) return gbeam::Feed::Full;
+        if (SUCCEEDED(hr)) return gbeam::Feed::Taken;
+        Log("ProcessInput failed 0x%08lx on frame %d", hr, meta.frameNumber);
+        EndIfDeviceLost(hr);
+        return gbeam::Feed::Failed;
+    }
+
+    bool SelectOutput() {
+        if (SelectDecoderOutputType()) return true;
+        Log("Decoder changed its output to a type we cannot use");
+        return false;
+    }
+
+    gbeam::Drain Next() {
         MFT_OUTPUT_DATA_BUFFER output{};
         DWORD status = 0;
         HRESULT hr = g->decoder->ProcessOutput(0, 1, &output, &status);
@@ -807,15 +1096,12 @@ void DrainDecoder(const Frame& meta) {
         ComPtr<IMFSample> sample;
         sample.Attach(output.pSample);
 
-        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) return;
-        if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
-            if (!SelectDecoderOutputType()) return;
-            continue;
-        }
+        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) return gbeam::Drain::NeedsInput;
+        if (hr == MF_E_TRANSFORM_STREAM_CHANGE) return gbeam::Drain::FormatChanged;
         if (FAILED(hr) || !sample) {
             Log("ProcessOutput failed 0x%08lx", hr);
-            g->decodeErrors++;
-            return;
+            EndIfDeviceLost(hr);
+            return gbeam::Drain::Failed;
         }
 
         ComPtr<IMFMediaBuffer> buffer;
@@ -825,15 +1111,15 @@ void DrainDecoder(const Frame& meta) {
             FAILED(dxgiBuffer->GetResource(IID_PPV_ARGS(&frame.texture))) ||
             FAILED(dxgiBuffer->GetSubresourceIndex(&frame.index))) {
             Log("Decoder returned a frame that is not on the GPU");
-            g->decodeErrors++;
-            return;
+            return gbeam::Drain::Failed;
         }
         frame.sample = sample;
         frame.decodeEndUs = LiGetMicroseconds();
         g->framesDecoded++;
         PublishFrame(std::move(frame));
+        return gbeam::Drain::Frame;
     }
-}
+};
 
 int DecodeUnit(PDECODE_UNIT unit) {
     Frame meta;
@@ -865,18 +1151,11 @@ int DecodeUnit(PDECODE_UNIT unit) {
     sample->SetSampleTime((LONGLONG)unit->presentationTimeUs * 10);
     sample->SetSampleDuration(10000000LL / std::max(1, g->videoFps));
 
-    HRESULT hr = g->decoder->ProcessInput(0, sample.Get(), 0);
-    if (hr == MF_E_NOTACCEPTING) {
-        DrainDecoder(meta);
-        hr = g->decoder->ProcessInput(0, sample.Get(), 0);
-    }
-    if (FAILED(hr)) {
-        Log("ProcessInput failed 0x%08lx on frame %d", hr, unit->frameNumber);
-        g->decodeErrors++;
-        return DR_NEED_IDR;
-    }
-    DrainDecoder(meta);
-    return DR_OK;
+    // The host sends key frames only when asked, so a failure anywhere has to reach it.
+    MftDecoder decoder{sample.Get(), meta};
+    if (gbeam::DecodeOne(decoder)) return DR_OK;
+    g->decodeErrors++;
+    return DR_NEED_IDR;
 }
 
 void DecodeLoop() {
@@ -887,6 +1166,8 @@ void DecodeLoop() {
         PDECODE_UNIT unit = nullptr;
         if (!LiWaitForNextVideoFrame(&handle, &unit)) continue;
         g->framesReceived++;
+        g->connectionFrames++;
+        g->lastDataMs = GetTickCount64();
         g->currentLostBefore = 0;
         g->currentArrivalMs = 0;
         if (!g->firstArrivalUs) g->firstArrivalUs = unit->enqueueTimeUs;
@@ -920,10 +1201,17 @@ int VideoSetup(int videoFormat, int width, int height, int redrawRate, void*, in
     g->videoWidth = width;
     g->videoHeight = height;
     g->videoFps = redrawRate;
-    return CreateDecoder() ? 0 : -1;
+    g->newDecoder = true;
+    if (CreateDecoder()) return 0;
+    EndStream(GB_ERROR_NO_DECODER, "this PC cannot decode the video format");
+    return -1;
 }
 
 void VideoStart() {
+    // Frame numbers start again on every connection, and the time without one is not a frame interval.
+    g->lastFrameNumber = 0;
+    g->lastArrivalUs = 0;
+    g->connectionFrames = 0;
     g->decoderRunning = true;
     g->decodeThread = std::thread(DecodeLoop);
 }
@@ -949,6 +1237,100 @@ void VideoCleanup() {
 // Audio (Opus -> WASAPI shared mode)
 // ---------------------------------------------------------------------------------------------
 
+// Windows calls this from a thread of its own when devices come and go.
+class AudioDeviceWatcher final : public IMMNotificationClient {
+public:
+    explicit AudioDeviceWatcher(gbeam::AudioPipe& pipe) : pipe_(pipe) {}
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++references_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG left = --references_;
+        if (left == 0) delete this;
+        return left;
+    }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
+        if (!out) return E_POINTER;
+        *out = id == __uuidof(IUnknown) || id == __uuidof(IMMNotificationClient) ? static_cast<IMMNotificationClient*>(this) : nullptr;
+        if (!*out) return E_NOINTERFACE;
+        AddRef();
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override {
+        if (flow == eRender && role == eConsole) pipe_.DeviceChanged();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+
+private:
+    gbeam::AudioPipe& pipe_;
+    std::atomic<ULONG> references_{0};
+};
+
+// Opens and starts the default output. Runs on the library's threads, which have no COM of their own.
+bool WasapiOutput::Open() {
+    HRESULT comInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    ComPtr<IMMDevice> device;
+    HRESULT hr = g->audioDevices ? g->audioDevices->GetDefaultAudioEndpoint(eRender, eConsole, &device) : E_NOINTERFACE;
+    if (SUCCEEDED(hr)) hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &client);
+    if (SUCCEEDED(hr)) {
+        WAVEFORMATEXTENSIBLE format{};
+        format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+        format.Format.nChannels = (WORD)channels;
+        format.Format.nSamplesPerSec = sampleRate;
+        format.Format.wBitsPerSample = 16;
+        format.Format.nBlockAlign = (WORD)(channels * 2);
+        format.Format.nAvgBytesPerSec = format.Format.nSamplesPerSec * format.Format.nBlockAlign;
+        format.Format.cbSize = sizeof(format) - sizeof(WAVEFORMATEX);
+        format.Samples.wValidBitsPerSample = 16;
+        format.dwChannelMask = channels == 8 ? 0x63F : channels == 6 ? 0x3F : 0x3;
+        format.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
+        // 60 ms of room; we keep far less than that queued (see AudioPipe).
+        hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 600000, 0,
+                                &format.Format, nullptr);
+    }
+    if (SUCCEEDED(hr)) hr = client->GetBufferSize(&bufferFrames);
+    if (SUCCEEDED(hr)) hr = client->GetService(IID_PPV_ARGS(&render));
+    if (SUCCEEDED(hr)) hr = client->Start();
+    if (SUCCEEDED(comInit)) CoUninitialize();
+    if (FAILED(hr)) {
+        render.Reset();
+        client.Reset();
+        if (hr != lastOpenError) Log("Audio output failed 0x%08lx; no sound until a device works", hr);
+    } else {
+        Log("Audio output open: %d channels at %d Hz", channels, sampleRate);
+    }
+    lastOpenError = hr;
+    return SUCCEEDED(hr);
+}
+
+void WasapiOutput::Close() {
+    if (client) client->Stop();
+    render.Reset();
+    client.Reset();
+}
+
+bool WasapiOutput::Queued(uint32_t& frames) {
+    HRESULT hr = client->GetCurrentPadding(&frames);
+    if (FAILED(hr)) Log("Audio output lost 0x%08lx; opening it again", hr);
+    return SUCCEEDED(hr);
+}
+
+bool WasapiOutput::Write(const int16_t* pcm, uint32_t frames) {
+    BYTE* out = nullptr;
+    HRESULT hr = render->GetBuffer(frames, &out);
+    if (SUCCEEDED(hr)) {
+        memcpy(out, pcm, (size_t)frames * channels * sizeof(int16_t));
+        hr = render->ReleaseBuffer(frames, 0);
+    }
+    if (FAILED(hr)) Log("Audio output lost 0x%08lx; opening it again", hr);
+    return SUCCEEDED(hr);
+}
+
 int AudioInit(int, const POPUS_MULTISTREAM_CONFIGURATION config, void*, int) {
     int error = 0;
     g->opus = opus_multistream_decoder_create(config->sampleRate, config->channelCount, config->streams,
@@ -957,72 +1339,39 @@ int AudioInit(int, const POPUS_MULTISTREAM_CONFIGURATION config, void*, int) {
     g->audioChannels = config->channelCount;
     g->audioSamplesPerFrame = config->samplesPerFrame;
     g->audioPcm.resize((size_t)config->samplesPerFrame * config->channelCount);
+    g->audioOutput.channels = config->channelCount;
+    g->audioOutput.sampleRate = config->sampleRate;
+    Log("Audio: %d channels at %d Hz, %d samples per packet", config->channelCount, config->sampleRate, config->samplesPerFrame);
 
-    HRESULT comInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    ComPtr<IMMDeviceEnumerator> enumerator;
-    ComPtr<IMMDevice> device;
-    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
-    if (SUCCEEDED(hr)) hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-    if (SUCCEEDED(hr)) hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &g->audioClient);
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&g->audioDevices));
     if (SUCCEEDED(hr)) {
-        WAVEFORMATEXTENSIBLE format{};
-        format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
-        format.Format.nChannels = (WORD)config->channelCount;
-        format.Format.nSamplesPerSec = config->sampleRate;
-        format.Format.wBitsPerSample = 16;
-        format.Format.nBlockAlign = (WORD)(config->channelCount * 2);
-        format.Format.nAvgBytesPerSec = format.Format.nSamplesPerSec * format.Format.nBlockAlign;
-        format.Format.cbSize = sizeof(format) - sizeof(WAVEFORMATEX);
-        format.Samples.wValidBitsPerSample = 16;
-        format.dwChannelMask = config->channelCount == 8 ? 0x63F : config->channelCount == 6 ? 0x3F : 0x3;
-        format.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
-        // 60 ms of room; we keep far less than that queued (see AudioDecodeAndPlay).
-        hr = g->audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                                        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 600000, 0,
-                                        &format.Format, nullptr);
+        g->audioWatcher = new AudioDeviceWatcher(g->audio);
+        hr = g->audioDevices->RegisterEndpointNotificationCallback(g->audioWatcher.Get());
+        if (FAILED(hr)) g->audioWatcher.Reset();
     }
-    if (SUCCEEDED(hr)) hr = g->audioClient->GetBufferSize(&g->audioBufferFrames);
-    if (SUCCEEDED(hr)) hr = g->audioClient->GetService(IID_PPV_ARGS(&g->audioRender));
-    if (SUCCEEDED(comInit)) CoUninitialize();
-    if (FAILED(hr)) {
-        Log("Audio output failed 0x%08lx; continuing without sound", hr);
-        g->audioRender.Reset();
-        g->audioClient.Reset();
-    } else {
-        Log("Audio: %d channels at %d Hz, %d samples per packet", config->channelCount, config->sampleRate, config->samplesPerFrame);
-    }
+    if (FAILED(hr)) Log("Audio device changes will not be followed 0x%08lx", hr);
+    g->audio.Ready(GetTickCount64());  // without sound the stream goes on, and the output is tried again
     return 0;
 }
 
-void AudioStart() {
-    if (g->audioClient) g->audioClient->Start();
-}
-
-void AudioStop() {
-    if (g->audioClient) g->audioClient->Stop();
-}
-
 void AudioCleanup() {
-    g->audioRender.Reset();
-    g->audioClient.Reset();
+    // Unregistering waits for a callback that is running, so none can reach the pipe after this.
+    if (g->audioWatcher) g->audioDevices->UnregisterEndpointNotificationCallback(g->audioWatcher.Get());
+    g->audioWatcher.Reset();
+    g->audio.Close();
+    g->audioDevices.Reset();
     if (g->opus) opus_multistream_decoder_destroy(g->opus);
     g->opus = nullptr;
 }
 
 void AudioDecodeAndPlay(char* data, int length) {
-    if (!g->opus || !g->audioRender) return;
+    if (!g->opus) return;
+    if (data) g->lastDataMs = GetTickCount64();  // without data, the library reports a lost packet
     int samples = opus_multistream_decode(g->opus, (const unsigned char*)data, length, g->audioPcm.data(),
                                           g->audioSamplesPerFrame, 0);
     if (samples <= 0) return;
-    UINT32 queued = 0;
-    if (FAILED(g->audioClient->GetCurrentPadding(&queued))) return;
-    g->audioQueuedMs = queued / 48.0f;
-    // Sound must not fall behind the picture: with more than 40 ms waiting, drop this packet.
-    if (queued > 48000 * 40 / 1000 || g->audioBufferFrames - queued < (UINT32)samples) return;
-    BYTE* out = nullptr;
-    if (FAILED(g->audioRender->GetBuffer(samples, &out))) return;
-    memcpy(out, g->audioPcm.data(), (size_t)samples * g->audioChannels * sizeof(opus_int16));
-    g->audioRender->ReleaseBuffer(samples, 0);
+    g->audio.Play(g->audioPcm.data(), (uint32_t)samples, GetTickCount64());
+    g->audioQueuedMs = g->audio.LastQueued() / 48.0f;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1031,15 +1380,18 @@ void AudioDecodeAndPlay(char* data, int length) {
 
 void GamepadLoop() {
     bool present[XUSER_MAX_COUNT]{};
-    DWORD lastPacket[XUSER_MAX_COUNT]{};
+    gbeam::PadTracker pads[XUSER_MAX_COUNT];
     uint16_t mask = 0;
     int tick = 0;
     const uint32_t buttons = A_FLAG | B_FLAG | X_FLAG | Y_FLAG | UP_FLAG | DOWN_FLAG | LEFT_FLAG | RIGHT_FLAG | LB_FLAG |
                              RB_FLAG | PLAY_FLAG | BACK_FLAG | LS_CLK_FLAG | RS_CLK_FLAG;
-    while (g->running) {
+    auto send = [&](DWORD i, const gbeam::PadState& pad) {
+        LiSendMultiControllerEvent((uint8_t)i, mask, pad.buttons, pad.leftTrigger, pad.rightTrigger, pad.leftX, pad.leftY,
+                                   pad.rightX, pad.rightY);
+    };
+    while (g->padsRunning) {
         Sleep(2);
         tick++;
-        if (!g->streaming) continue;
         for (DWORD i = 0; i < XUSER_MAX_COUNT; i++) {
             // Asking for a controller that is not there is slow; look for new ones once a second.
             if (!present[i] && tick % 500 != (int)i) continue;
@@ -1049,7 +1401,7 @@ void GamepadLoop() {
                 present[i] = true;
                 mask |= (uint16_t)(1 << i);
                 LiSendControllerArrivalEvent((uint8_t)i, mask, LI_CTYPE_XBOX, buttons, LI_CCAP_ANALOG_TRIGGERS | LI_CCAP_RUMBLE);
-                lastPacket[i] = state.dwPacketNumber - 1;
+                pads[i].Connected();
                 Log("Controller %lu connected", i);
             } else if (!ok && present[i]) {
                 present[i] = false;
@@ -1058,14 +1410,17 @@ void GamepadLoop() {
                 Log("Controller %lu disconnected", i);
                 continue;
             }
-            if (!ok || state.dwPacketNumber == lastPacket[i]) continue;
-            lastPacket[i] = state.dwPacketNumber;
-            if (GetForegroundWindow() != g->hwnd) continue;
+            if (!ok) continue;
             // XInput's button bits are the same as the protocol's.
             const XINPUT_GAMEPAD& pad = state.Gamepad;
-            LiSendMultiControllerEvent((uint8_t)i, mask, pad.wButtons & buttons, pad.bLeftTrigger, pad.bRightTrigger,
-                                       pad.sThumbLX, pad.sThumbLY, pad.sThumbRX, pad.sThumbRY);
+            gbeam::PadState real{pad.wButtons & buttons, pad.bLeftTrigger, pad.bRightTrigger, pad.sThumbLX, pad.sThumbLY,
+                                 pad.sThumbRX, pad.sThumbRY};
+            if (auto next = pads[i].Next(real, GetForegroundWindow() == g->hwnd)) send(i, *next);
         }
+    }
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; i++) {
+        if (!present[i]) continue;
+        if (auto next = pads[i].Next({}, false)) send(i, *next);  // nothing stays pressed on the host
     }
     XINPUT_VIBRATION off{};
     for (DWORD i = 0; i < XUSER_MAX_COUNT; i++) {
@@ -1092,9 +1447,8 @@ void StageFailed(int stage, int errorCode) {
 }
 void ConnectionStarted() { Log("Connection started"); }
 void ConnectionTerminated(int errorCode) {
-    Log("Connection terminated by the host (error %d)", errorCode);
-    g->terminationError = errorCode ? errorCode : 1;
-    PostMessageW(g->hwnd, WM_CLOSE, 0, 0);
+    Log("Connection ended by itself (code %d)", errorCode);
+    PostMessageW(g->hwnd, kMessageTerminated, (WPARAM)(INT_PTR)errorCode, 0);
 }
 void ConnectionStatusUpdate(int status) {
     g->connectionPoor = status == CONN_STATUS_OKAY ? 0 : 1;
@@ -1105,61 +1459,88 @@ void ConnectionStatusUpdate(int status) {
 // Window and input
 // ---------------------------------------------------------------------------------------------
 
-void SetCaptured(bool captured) {
-    if (!Interactive() || g->captured == captured) return;
-    g->captured = captured;
-    if (captured) {
-        RECT rect{};
-        GetWindowRect(g->hwnd, &rect);
-        ClipCursor(&rect);
-    } else {
-        ClipCursor(nullptr);
-    }
+LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam);
+
+bool EngineCapture::InstallKeyboardHook() {
+    hook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyboardHook, GetModuleHandleW(nullptr), 0);
+    if (!hook) Log("The keyboard hook could not be installed (error %lu)", GetLastError());
+    return hook != nullptr;
+}
+
+void EngineCapture::RemoveKeyboardHook() {
+    UnhookWindowsHookEx(hook);
+    hook = nullptr;
+}
+
+void EngineCapture::HoldCursor(bool hold) {
+    RECT rect{};
+    if (hold && GetWindowRect(g->hwnd, &rect)) ClipCursor(&rect);
+    else ClipCursor(nullptr);
     // Make Windows ask us for the cursor again so it hides or comes back right away.
     POINT point;
     if (GetCursorPos(&point)) SetCursorPos(point.x, point.y);
 }
 
-char CurrentModifiers() {
-    char modifiers = 0;
-    if (GetAsyncKeyState(VK_SHIFT) < 0) modifiers |= MODIFIER_SHIFT;
-    if (GetAsyncKeyState(VK_CONTROL) < 0) modifiers |= MODIFIER_CTRL;
-    if (GetAsyncKeyState(VK_MENU) < 0) modifiers |= MODIFIER_ALT;
-    if (GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0) modifiers |= MODIFIER_META;
-    return modifiers;
+// Playing with a controller does not count as activity for Windows. The request belongs to the
+// thread that makes it: always the stream thread, which also takes it back.
+void EngineCapture::KeepDisplayOn(bool on) {
+    SetThreadExecutionState(on ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
 }
 
-// Our own shortcuts, all on Ctrl+Alt+Shift: Q quits, Z frees or grabs the mouse, S toggles stats.
-bool HandleShortcut(DWORD vk) {
-    switch (vk) {
-    case 'Q':
-        PostMessageW(g->hwnd, WM_CLOSE, 0, 0);
-        return true;
-    case 'Z':
-        SetCaptured(!g->captured);
-        return true;
-    case 'S':
+bool EngineCapture::KeyIsDown(uint32_t vk) { return GetAsyncKeyState((int)vk) < 0; }
+
+void EngineInput::Key(uint32_t vk, bool down, uint8_t flags) {
+    LiSendKeyboardEvent((short)(0x8000 | vk), down ? KEY_ACTION_DOWN : KEY_ACTION_UP, (char)flags);
+}
+
+void EngineInput::Button(int button, bool down) {
+    LiSendMouseButtonEvent(down ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, button);
+}
+
+// Gives the keyboard and mouse to the host, or back to this PC. A measurement run never takes them.
+void SetCaptured(bool captured, const char* why) {
+    if (captured == g->capture.Captured()) return;
+    if (!captured) g->capture.Release();
+    else if (Interactive()) g->capture.Capture();
+    if (captured == g->capture.Captured()) Log("Input %s (%s)", captured ? "captured" : "released", why);
+}
+
+// True when the key was one of our shortcuts, and nobody else should see it.
+bool HandleShortcut(DWORD vk, bool down, uint8_t modifiers) {
+    switch (g->shortcuts.Key(vk, down, modifiers)) {
+    case gbeam::Shortcut::None: return false;
+    case gbeam::Shortcut::Swallow: break;
+    case gbeam::Shortcut::Quit: RequestEnd(gbeam::EndedBy::Shortcut); break;
+    case gbeam::Shortcut::ToggleCapture: PostMessageW(g->hwnd, kMessageToggleCapture, 0, 0); break;  // not here: this may be the hook itself
+    case gbeam::Shortcut::ToggleStats:
         g->overlayVisible = !g->overlayVisible;
-        return true;
+        RequestRedraw();
+        break;
     }
-    return false;
+    return true;
 }
 
-// A low-level hook, so the Windows key, Alt+Tab and the like go to the host while captured.
+// A low-level hook, so the Windows key, Alt+Tab and the like go to the host. It is installed only
+// while captured; the rest of the time the shortcuts come through the window's own messages.
 LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
-    if (code == HC_ACTION && g && g->streaming && GetForegroundWindow() == g->hwnd) {
-        const KBDLLHOOKSTRUCT* key = (const KBDLLHOOKSTRUCT*)lParam;
+    const KBDLLHOOKSTRUCT* key = (const KBDLLHOOKSTRUCT*)lParam;
+    if (code == HC_ACTION && g && g->capture.Captured() && !(key->flags & LLKHF_INJECTED) && GetForegroundWindow() == g->hwnd) {
+        const DWORD kAltGrControl = 0x21D;  // the scan code of the left Ctrl that Windows adds before AltGr
         bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
-        char modifiers = CurrentModifiers();
-        const char combo = MODIFIER_CTRL | MODIFIER_ALT | MODIFIER_SHIFT;
-        if (down && (modifiers & combo) == combo && HandleShortcut(key->vkCode)) return 1;
-        if (g->captured && !(key->flags & LLKHF_INJECTED)) {
-            char flags = modifiers | ((key->flags & LLKHF_EXTENDED) ? MODIFIER_EXTENDED : 0);
-            LiSendKeyboardEvent((short)(0x8000 | (key->vkCode & 0xFF)), down ? KEY_ACTION_DOWN : KEY_ACTION_UP, flags);
-            return 1;
-        }
+        if (HandleShortcut(key->vkCode, down, g->capture.Modifiers())) return 1;
+        if (g->capture.Key(key->vkCode & 0xFF, down, (key->flags & LLKHF_EXTENDED) != 0, key->scanCode == kAltGrControl)) return 1;
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+// Puts over the picture what the user has to know now. Stream thread.
+void UpdateNotice() {
+    uint64_t now = GetTickCount64(), last = g->lastDataMs;
+    gbeam::Notice notice = gbeam::NoticeFor(g->link.Current(), now > last ? now - last : 0, g->connectionPoor != 0);
+    if (g->notice.exchange(notice) == notice) return;
+    const char* names[] = {"none", "poor connection", "no signal", "reconnecting", "connection lost"};
+    Log("Notice over the picture: %s", names[(int)notice]);
+    RequestRedraw();
 }
 
 void UpdateLiveStats() {
@@ -1170,7 +1551,10 @@ void UpdateLiveStats() {
         g->window = Window{};
     }
     GbLiveStats s{};
-    s.state = g->streaming ? 2 : 1;
+    s.state = g->link.Current() == gbeam::LinkPolicy::Phase::Reconnecting ? 3
+            : g->link.Current() == gbeam::LinkPolicy::Phase::Lost         ? 4
+            : g->streaming                                               ? 2
+                                                                         : 1;
     s.width = g->videoWidth;
     s.height = g->videoHeight;
     s.fps = g->videoFps;
@@ -1200,23 +1584,229 @@ void UpdateLiveStats() {
     g->live = s;
 }
 
+MONITORINFOEXW CurrentMonitor(HWND hwnd) {
+    MONITORINFOEXW monitor{};
+    monitor.cbSize = sizeof(monitor);
+    GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &monitor);
+    return monitor;
+}
+
+// Ctrl+Alt+Del, the lock screen or a UAC prompt: the keys are released where the hook cannot see it.
+void CALLBACK DesktopSwitched(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
+    if (g) SetCaptured(false, "another desktop");
+}
+
+void UseSession(const uint8_t* riKey, int32_t riKeyId, const char* url) {
+    memcpy(g->config.remoteInputAesKey, riKey, 16);
+    memset(g->config.remoteInputAesIv, 0, 16);
+    for (int i = 0; i < 4; i++) g->config.remoteInputAesIv[i] = (char)((riKeyId >> (24 - 8 * i)) & 0xFF);
+    g->server.rtspSessionUrl = url;
+}
+
+// Runs on the connect thread. After a cut, first lets go of the old connection and asks the host for a new
+// session, all with the last picture still on the window.
+int Connect(bool resume) {
+    HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // the decoder and the sound are set up here
+    int error = 0;
+    if (resume) {
+        LiStopConnection();
+        g->session = GbSession{};
+        error = g->params.resume(&g->session);
+        Log("The host answered %d to the resume", error);
+        if (error == 0) UseSession(g->session.riKey, g->session.riKeyId, g->session.rtspSessionUrl[0] ? g->session.rtspSessionUrl : nullptr);
+    }
+    if (error == 0) {
+        error = LiStartConnection(&g->server, &g->config, &g->listener, &g->video, g->params.audio ? &g->audioCallbacks : nullptr, nullptr, 0,
+                                  nullptr, 0);
+        if (error != 0) Log("LiStartConnection failed: %d", error);
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+    return error;
+}
+
+void StartConnecting(bool resume) {
+    g->failedStage = g->failedStageError = 0;
+    g->earlyTermination.reset();
+    g->connector = std::make_unique<gbeam::Connector>();  // the one before has finished
+    g->connector->Start([resume] { return Connect(resume); }, [hwnd = g->hwnd] { PostMessageW(hwnd, kMessageConnected, 0, 0); });
+}
+
+void StopPads() {
+    g->padsRunning = false;
+    if (g->gamepadThread.joinable()) g->gamepadThread.join();
+}
+
+// The connection ended by itself. Stream thread.
+void OnTerminated(int code) {
+    using Phase = gbeam::LinkPolicy::Phase;
+    if (g->link.Current() == Phase::Reconnecting) {
+        g->earlyTermination = code;  // OnConnected() is about to be told
+        return;
+    }
+    auto action = g->link.Terminated(code, g->connectionFrames > 0, GetTickCount64());
+    if (action == gbeam::LinkPolicy::Action::None) return;
+    g->terminationError = code ? code : 1;
+    if (action == gbeam::LinkPolicy::Action::End) {
+        bool host = !gbeam::IsConnectionCut(code);
+        NoteEnd(host ? gbeam::EndedBy::Host : gbeam::EndedBy::ConnectionLost);
+        DestroyWindow(g->hwnd);
+        return;
+    }
+
+    g->recapture = g->capture.Captured();
+    g->streaming = false;
+    g->capture.StreamEnded();
+    if (g->recapture) Log("Input released (connection lost)");
+    StopPads();
+    if (action == gbeam::LinkPolicy::Action::Reconnect) StartConnecting(true);
+    UpdateNotice();
+}
+
+// The user pressed "try again".
+void RetryConnection() {
+    if (!g->link.Retry()) return;
+    Log("The user asked to reconnect");
+    StartConnecting(true);
+    UpdateNotice();
+}
+
+// The connect thread is done. On success the stream starts, or goes on, here.
+void OnConnected() {
+    g->connectAnswered = true;
+    int error = g->connector->Result().value_or(-1);
+    if (error != 0 && !g->everConnected) {
+        NoteEnd(gbeam::EndedBy::ConnectFailed);
+        DestroyWindow(g->hwnd);
+        return;
+    }
+    if (error != 0) {
+        bool gone = error == GB_ERROR_APP_GONE;
+        if (g->link.AttemptFailed(gone) == gbeam::LinkPolicy::Action::End) EndStream(GB_ERROR_APP_GONE, "the app is no longer open on the host");
+        UpdateNotice();
+        return;
+    }
+
+    bool first = !g->everConnected;
+    g->everConnected = true;
+    g->link.Connected(GetTickCount64());
+    g->lastDataMs = GetTickCount64();
+    g->connectionPoor = 0;
+    g->terminationError = 0;
+    g->streaming = true;
+    g->capture.StreamStarted();
+    if (Interactive()) {
+        g->padsRunning = true;
+        g->gamepadThread = std::thread(GamepadLoop);
+        if ((first || g->recapture) && GetForegroundWindow() == g->hwnd) SetCaptured(true, first ? "stream started" : "reconnected");
+    }
+    if (first) {
+        SetTimer(g->hwnd, kTimerStats, 1000, nullptr);
+        if (g->params.durationSec > 0) SetTimer(g->hwnd, kTimerDuration, g->params.durationSec * 1000, nullptr);
+    } else {
+        g->reconnections++;
+        Log("Reconnected");
+    }
+    UpdateNotice();
+    if (g->earlyTermination) {
+        int code = *g->earlyTermination;
+        g->earlyTermination.reset();
+        OnTerminated(code);
+    }
+}
+
+// Clicks on the card of a lost connection. The window's pixels are the back buffer's.
+void ClickNotice(HWND hwnd, int x, int y) {
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    gbeam::NoticeCard card = gbeam::LayOutNotice(client.right, client.bottom, true);
+    if (card.retry.Has((float)x, (float)y)) RetryConnection();
+    else if (card.end.Has((float)x, (float)y)) RequestEnd(gbeam::EndedBy::Window);
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_DESTROY:
+        if (g) g->capture.StreamEnded();
         PostQuitMessage(0);
         return 0;
+    case WM_CLOSE:
+        // Our own requests say who asks; the X of the window and Alt+F4 come with nothing.
+        if (g) NoteEnd(wParam > 0 && wParam < (WPARAM)gbeam::EndedBy::Count ? (gbeam::EndedBy)wParam : gbeam::EndedBy::Window);
+        break;
     case WM_TIMER:
-        if (wParam == kTimerDuration) DestroyWindow(hwnd);
-        if (wParam == kTimerStats && g) UpdateLiveStats();
+        if (wParam == kTimerDuration && g) RequestEnd(gbeam::EndedBy::Measurement);
+        if (wParam == kTimerStats && g) {
+            UpdateLiveStats();
+            UpdateNotice();
+        }
         return 0;
+    case kMessageTerminated:
+        if (g) OnTerminated((int)(INT_PTR)wParam);
+        return 0;
+    case kMessageConnected:
+        if (g) OnConnected();
+        return 0;
+    case kMessageToggleCapture:
+        if (g) SetCaptured(!g->capture.Captured(), "shortcut");
+        return 0;
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+        if (g && Interactive()) {
+            uint8_t modifiers = 0;
+            if (GetKeyState(VK_SHIFT) < 0) modifiers |= MODIFIER_SHIFT;
+            if (GetKeyState(VK_CONTROL) < 0) modifiers |= MODIFIER_CTRL;
+            if (GetKeyState(VK_MENU) < 0) modifiers |= MODIFIER_ALT;
+            bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+            if (HandleShortcut((DWORD)wParam, down, modifiers)) return 0;
+            bool fresh = down && !(lParam & (1 << 30));
+            if (fresh && g->link.Current() == gbeam::LinkPolicy::Phase::Lost) {
+                if (wParam == VK_RETURN) RetryConnection();
+                if (wParam == VK_ESCAPE) RequestEnd(gbeam::EndedBy::Window);
+            }
+        }
+        break;
     case WM_ACTIVATE:
-        if (g && g->streaming) SetCaptured(LOWORD(wParam) != WA_INACTIVE);
+        if (g) {
+            bool active = LOWORD(wParam) != WA_INACTIVE;
+            if (g->streaming) Log("Window %s the focus", active ? "has" : "lost");
+            if (!active) g->shortcuts.FocusLost();
+            SetCaptured(active, "focus");
+        }
         break;
     case WM_LBUTTONDOWN:
-        if (g && g->streaming && !g->captured) SetCaptured(true);
+        if (g) SetCaptured(true, "click");
+        break;
+    case WM_LBUTTONUP:
+        if (g && g->link.Current() == gbeam::LinkPolicy::Phase::Lost) ClickNotice(hwnd, (short)LOWORD(lParam), (short)HIWORD(lParam));
+        break;
+    case WM_SIZE:
+        if (g && wParam != SIZE_MINIMIZED) {
+            g->windowSize.WindowIs(LOWORD(lParam), HIWORD(lParam));
+            if (g->frameEvent) SetEvent(g->frameEvent);
+        }
+        [[fallthrough]];
+    case WM_MOVE:
+        if (g && g->capture.Captured()) g->capturePlatform.HoldCursor(true);
+        break;
+    case WM_DPICHANGED: {
+        const RECT* wanted = (const RECT*)lParam;
+        if (g && !g->params.fullscreen) {
+            SetWindowPos(hwnd, nullptr, wanted->left, wanted->top, wanted->right - wanted->left, wanted->bottom - wanted->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        return 0;
+    }
+    case WM_DISPLAYCHANGE:
+        if (g && g->params.fullscreen) {
+            MONITORINFOEXW monitor = CurrentMonitor(hwnd);
+            const RECT& all = monitor.rcMonitor;
+            SetWindowPos(hwnd, nullptr, all.left, all.top, all.right - all.left, all.bottom - all.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         break;
     case WM_SETCURSOR:
-        if (g && g->captured && LOWORD(lParam) == HTCLIENT) {
+        if (g && g->capture.Captured() && LOWORD(lParam) == HTCLIENT) {
             SetCursor(nullptr);
             return TRUE;
         }
@@ -1228,23 +1818,23 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_INPUT: {
         RAWINPUT input{};
         UINT size = sizeof(input);
-        if (g && g->captured && GetRawInputData((HRAWINPUT)lParam, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
+        if (g && g->capture.Captured() && GetRawInputData((HRAWINPUT)lParam, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
             input.header.dwType == RIM_TYPEMOUSE) {
             const RAWMOUSE& mouse = input.data.mouse;
             if (!(mouse.usFlags & MOUSE_MOVE_ABSOLUTE) && (mouse.lLastX || mouse.lLastY)) {
                 LiSendMouseMoveEvent((short)mouse.lLastX, (short)mouse.lLastY);
             }
             USHORT buttons = mouse.usButtonFlags;
-            if (buttons & RI_MOUSE_LEFT_BUTTON_DOWN) LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT);
-            if (buttons & RI_MOUSE_LEFT_BUTTON_UP) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
-            if (buttons & RI_MOUSE_RIGHT_BUTTON_DOWN) LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_RIGHT);
-            if (buttons & RI_MOUSE_RIGHT_BUTTON_UP) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
-            if (buttons & RI_MOUSE_MIDDLE_BUTTON_DOWN) LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_MIDDLE);
-            if (buttons & RI_MOUSE_MIDDLE_BUTTON_UP) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_MIDDLE);
-            if (buttons & RI_MOUSE_BUTTON_4_DOWN) LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_X1);
-            if (buttons & RI_MOUSE_BUTTON_4_UP) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_X1);
-            if (buttons & RI_MOUSE_BUTTON_5_DOWN) LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_X2);
-            if (buttons & RI_MOUSE_BUTTON_5_UP) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_X2);
+            if (buttons & RI_MOUSE_LEFT_BUTTON_DOWN) g->capture.Button(BUTTON_LEFT, true);
+            if (buttons & RI_MOUSE_LEFT_BUTTON_UP) g->capture.Button(BUTTON_LEFT, false);
+            if (buttons & RI_MOUSE_RIGHT_BUTTON_DOWN) g->capture.Button(BUTTON_RIGHT, true);
+            if (buttons & RI_MOUSE_RIGHT_BUTTON_UP) g->capture.Button(BUTTON_RIGHT, false);
+            if (buttons & RI_MOUSE_MIDDLE_BUTTON_DOWN) g->capture.Button(BUTTON_MIDDLE, true);
+            if (buttons & RI_MOUSE_MIDDLE_BUTTON_UP) g->capture.Button(BUTTON_MIDDLE, false);
+            if (buttons & RI_MOUSE_BUTTON_4_DOWN) g->capture.Button(BUTTON_X1, true);
+            if (buttons & RI_MOUSE_BUTTON_4_UP) g->capture.Button(BUTTON_X1, false);
+            if (buttons & RI_MOUSE_BUTTON_5_DOWN) g->capture.Button(BUTTON_X2, true);
+            if (buttons & RI_MOUSE_BUTTON_5_UP) g->capture.Button(BUTTON_X2, false);
             if (buttons & RI_MOUSE_WHEEL) LiSendHighResScrollEvent((short)mouse.usButtonData);
             if (buttons & RI_MOUSE_HWHEEL) LiSendHighResHScrollEvent((short)mouse.usButtonData);
         }
@@ -1286,7 +1876,6 @@ bool CreateStreamWindow() {
     if (Interactive()) {
         RAWINPUTDEVICE mouse{0x01, 0x02, 0, g->hwnd};
         RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
-        g->keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyboardHook, GetModuleHandleW(nullptr), 0);
     }
     ShowWindow(g->hwnd, SW_SHOW);
     SetForegroundWindow(g->hwnd);
@@ -1322,6 +1911,7 @@ void WriteStats() {
     fprintf(file, "  \"renderedSeconds\": %.2f, \"renderedFps\": %.2f,\n", seconds, seconds > 0 ? (g->framesRendered - 1) / seconds : 0);
     fprintf(file, "  \"terminationError\": %d, \"failedStage\": %d, \"failedStageError\": %d,\n", g->terminationError.load(),
             g->failedStage, g->failedStageError);
+    fprintf(file, "  \"endedBy\": \"%s\", \"reconnections\": %d,\n", gbeam::EndedByName(g->endedBy), g->reconnections);
     WriteSeries(file, "hostProcessingMs", g->hostMs);
     WriteSeries(file, "frameArrivalIntervalMs", g->arrivalMs);
     WriteSeries(file, "networkReceiveMs", g->receiveMs);
@@ -1334,21 +1924,6 @@ void WriteStats() {
     fclose(file);
 }
 
-// The optional recording: one line per presented frame, from the very first one, so a stutter
-// can be traced to the part that caused it (host, network, queue, decoder or presentation).
-void WriteTrace() {
-    if (!g->params.tracePath || g->trace.empty()) return;
-    FILE* file = _wfopen(g->params.tracePath, L"w");
-    if (!file) return;
-    fprintf(file, "time_s,frame,arrival_ms,host_ms,network_ms,queue_ms,decode_ms,render_ms,client_total_ms,bytes,pending,lost_before,key_frame,rtt_ms,audio_queued_ms\n");
-    for (const TraceRow& r : g->trace) {
-        fprintf(file, "%.4f,%d,%.3f,%.1f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%d,%.0f,%.1f\n", r.timeSec, r.frameNumber, r.arrivalMs, r.hostMs,
-                r.networkMs, r.queueMs, r.decodeMs, r.renderMs, r.totalMs, r.bytes, r.pending, r.lostBefore, r.keyFrame ? 1 : 0,
-                r.rttMs, r.audioQueuedMs);
-    }
-    fclose(file);
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -1357,9 +1932,54 @@ void WriteTrace() {
 
 extern "C" GB_API const char* gb_launch_query(void) { return LiGetLaunchUrlQueryParameters(); }
 
-extern "C" GB_API void gb_stop(void) {
+extern "C" GB_API void gb_prepare(void) {
     std::lock_guard<std::mutex> lock(gMutex);
-    if (g && g->hwnd) PostMessageW(g->hwnd, WM_CLOSE, 0, 0);
+    gStopRequested = 0;
+}
+
+extern "C" GB_API int gb_decoder_support(void) {
+    HRESULT comInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) {
+        if (SUCCEEDED(comInit)) CoUninitialize();
+        return -1;
+    }
+    int result = -1;
+    {
+        ComPtr<ID3D11Device> device;
+        ComPtr<ID3D11VideoDevice> video;
+        if (SUCCEEDED(CreateDevice(&device, nullptr, nullptr)) && SUCCEEDED(device.As(&video))) {
+            result = 0;
+            const struct { int format; GUID codec; GUID profile; } codecs[] = {
+                {VIDEO_FORMAT_H264, MFVideoFormat_H264, D3D11_DECODER_PROFILE_H264_VLD_NOFGT},
+                {VIDEO_FORMAT_H265, MFVideoFormat_HEVC, D3D11_DECODER_PROFILE_HEVC_VLD_MAIN},
+                {VIDEO_FORMAT_AV1_MAIN8, MFVideoFormat_AV1, D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0},
+            };
+            for (const auto& codec : codecs) {
+                BOOL onGpu = FALSE;
+                if (FAILED(video->CheckVideoDecoderFormat(&codec.profile, DXGI_FORMAT_NV12, &onGpu)) || !onGpu) continue;
+                for (auto& candidate : FindDecoders(codec.codec)) {
+                    ComPtr<IMFTransform> decoder;
+                    ComPtr<IMFAttributes> attributes;
+                    UINT32 d3dAware = 0;
+                    if (SUCCEEDED(candidate->ActivateObject(IID_PPV_ARGS(&decoder))) && SUCCEEDED(decoder->GetAttributes(&attributes)))
+                        attributes->GetUINT32(MF_SA_D3D11_AWARE, &d3dAware);
+                    if (decoder) candidate->ShutdownObject();
+                    if (!d3dAware) continue;
+                    result |= codec.format;
+                    break;
+                }
+            }
+        }
+    }
+    MFShutdown();
+    if (SUCCEEDED(comInit)) CoUninitialize();
+    return result;
+}
+
+extern "C" GB_API void gb_stop(int32_t endedBy) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    gStopRequested = endedBy > 0 ? endedBy : GB_END_APP_BUTTON;
+    if (g && g->hwnd) RequestEnd((gbeam::EndedBy)gStopRequested);
 }
 
 extern "C" GB_API int gb_get_stats(GbLiveStats* stats) {
@@ -1380,7 +2000,15 @@ extern "C" GB_API int gb_run(const GbStartParams* params) {
     Engine engine;
     engine.params = *params;
     engine.overlayVisible = params->showOverlay != 0;
+    // A measurement run that loses the connection is over: its numbers would not mean anything.
+    engine.link = gbeam::LinkPolicy(params->resume != nullptr && params->durationSec <= 0);
     if (params->logPath) engine.log = _wfopen(params->logPath, L"w");
+    if (params->tracePath) {
+        engine.recording = std::make_unique<gbeam::RecordingWriter>(
+            [path = std::wstring(params->tracePath)] { return _wfopen(path.c_str(), L"w"); },
+            "time_s,frame,arrival_ms,host_ms,network_ms,queue_ms,decode_ms,render_ms,client_total_ms,bytes,pending,lost_before,"
+            "key_frame,rtt_ms,audio_queued_ms\n");
+    }
     {
         std::lock_guard<std::mutex> lock(gMutex);
         g = &engine;
@@ -1395,9 +2023,26 @@ extern "C" GB_API int gb_run(const GbStartParams* params) {
     timeBeginPeriod(1);
 
     int result = 0;
-    bool connectionStarted = false;
+    HWINEVENTHOOK desktopHook = nullptr;
+    // The connect thread reads these; it is joined below, in this function.
+    SERVER_INFORMATION& server = engine.server;
+    STREAM_CONFIGURATION& config = engine.config;
+    CONNECTION_LISTENER_CALLBACKS& listener = engine.listener;
+    DECODER_RENDERER_CALLBACKS& video = engine.video;
+    AUDIO_RENDERER_CALLBACKS& audio = engine.audioCallbacks;
     do {
         if (!CreateStreamWindow()) { Log("Could not create the window"); result = -2; break; }
+        {
+            // A stop asked for before this point found no window to close; a later one will.
+            std::lock_guard<std::mutex> lock(gMutex);
+            if (gStopRequested) {
+                NoteEnd((gbeam::EndedBy)gStopRequested);
+                result = GB_CANCELLED;
+                break;
+            }
+        }
+        desktopHook = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, nullptr, DesktopSwitched, 0, 0,
+                                      WINEVENT_OUTOFCONTEXT);
         if (!InitDirect3D()) { result = -3; break; }
 
         UINT resetToken = 0;
@@ -1408,19 +2053,16 @@ extern "C" GB_API int gb_run(const GbStartParams* params) {
             break;
         }
 
-        SERVER_INFORMATION server;
         LiInitializeServerInformation(&server);
         server.address = params->address;
         server.serverInfoAppVersion = params->appVersion;
         server.serverInfoGfeVersion = params->gfeVersion;
-        server.rtspSessionUrl = params->rtspSessionUrl;
         server.serverCodecModeSupport = params->serverCodecModeSupport;
 
         DEVMODEW mode{};
         mode.dmSize = sizeof(mode);
-        int refresh = EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) ? (int)mode.dmDisplayFrequency : 60;
+        int refresh = EnumDisplaySettingsW(CurrentMonitor(engine.hwnd).szDevice, ENUM_CURRENT_SETTINGS, &mode) ? (int)mode.dmDisplayFrequency : 60;
 
-        STREAM_CONFIGURATION config;
         LiInitializeStreamConfiguration(&config);
         config.width = params->width;
         config.height = params->height;
@@ -1434,14 +2076,8 @@ extern "C" GB_API int gb_run(const GbStartParams* params) {
         config.colorSpace = COLORSPACE_REC_709;
         config.colorRange = COLOR_RANGE_LIMITED;
         config.encryptionFlags = ENCFLG_ALL;
-        memcpy(config.remoteInputAesKey, params->riKey, 16);
-        memset(config.remoteInputAesIv, 0, 16);
-        config.remoteInputAesIv[0] = (char)((params->riKeyId >> 24) & 0xFF);
-        config.remoteInputAesIv[1] = (char)((params->riKeyId >> 16) & 0xFF);
-        config.remoteInputAesIv[2] = (char)((params->riKeyId >> 8) & 0xFF);
-        config.remoteInputAesIv[3] = (char)(params->riKeyId & 0xFF);
+        UseSession(params->riKey, params->riKeyId, params->rtspSessionUrl);
 
-        CONNECTION_LISTENER_CALLBACKS listener;
         LiInitializeConnectionCallbacks(&listener);
         listener.stageStarting = StageStarting;
         listener.stageComplete = StageComplete;
@@ -1452,7 +2088,6 @@ extern "C" GB_API int gb_run(const GbStartParams* params) {
         listener.logMessage = Log;
         listener.rumble = Rumble;
 
-        DECODER_RENDERER_CALLBACKS video;
         LiInitializeVideoCallbacks(&video);
         video.setup = VideoSetup;
         video.start = VideoStart;
@@ -1460,55 +2095,50 @@ extern "C" GB_API int gb_run(const GbStartParams* params) {
         video.cleanup = VideoCleanup;
         video.capabilities = CAPABILITY_PULL_RENDERER;
 
-        AUDIO_RENDERER_CALLBACKS audio;
         LiInitializeAudioCallbacks(&audio);
         audio.init = AudioInit;
-        audio.start = AudioStart;
-        audio.stop = AudioStop;
         audio.cleanup = AudioCleanup;
         audio.decodeAndPlaySample = AudioDecodeAndPlay;
         audio.capabilities = CAPABILITY_DIRECT_SUBMIT;
 
-        Log("Connecting to %s: %dx%d@%d, %d kbps, formats 0x%x, display %d Hz, present %s", params->address, params->width,
-            params->height, params->fps, params->bitrateKbps, params->videoFormats, refresh,
+        Log("Connecting: %dx%d@%d, %d kbps, formats 0x%x, display %d Hz, present %s", params->width, params->height,
+            params->fps, params->bitrateKbps, params->videoFormats, refresh,
             params->presentMode == 1 ? "v-sync" : "immediate");
         engine.running = true;
         engine.renderThread = std::thread(RenderLoop);
-        int error = LiStartConnection(&server, &config, &listener, &video, params->audio ? &audio : nullptr, nullptr, 0,
-                                      nullptr, 0);
-        if (error != 0) {
-            Log("LiStartConnection failed: %d", error);
-            result = error ? error : -5;
-            break;
-        }
-        connectionStarted = true;
-        engine.streaming = true;
-        if (Interactive()) {
-            engine.gamepadThread = std::thread(GamepadLoop);
-            if (GetForegroundWindow() == engine.hwnd) SetCaptured(true);
-        }
+        StartConnecting(false);
 
-        SetTimer(engine.hwnd, kTimerStats, 1000, nullptr);
-        if (params->durationSec > 0) SetTimer(engine.hwnd, kTimerDuration, params->durationSec * 1000, nullptr);
         MSG message;
         while (GetMessageW(&message, nullptr, 0, 0) > 0) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        if (engine.terminationError > 1 || engine.terminationError < 0) result = engine.terminationError;
     } while (false);
 
+    engine.capture.StreamEnded();  // first: whatever happened, the keyboard and mouse are this PC's again
+    if (desktopHook) UnhookWinEvent(desktopHook);
     engine.streaming = false;
     engine.running = false;
-    ClipCursor(nullptr);
-    if (engine.keyboardHook) UnhookWindowsHookEx(engine.keyboardHook);
-    if (engine.gamepadThread.joinable()) engine.gamepadThread.join();
+    StopPads();
     if (engine.renderThread.joinable()) engine.renderThread.join();
-    if (connectionStarted) LiStopConnection();
+    if (engine.connector) {
+        // A failed LiStartConnection() cleans up after itself, and so does a resume the host turned down.
+        int connected = engine.connector->Finish([] {
+            LiInterruptConnection();
+            if (g->params.resume) g->params.resume(nullptr);
+        });
+        if (connected == 0) LiStopConnection();
+        gbeam::StreamEnd end;
+        end.fatal = engine.fatalError;
+        if (engine.everConnected) end.connectError = 0;
+        else if (engine.connectAnswered) end.connectError = connected;
+        end.termination = engine.terminationError;
+        result = gbeam::FinalResult(end, GB_CANCELLED);
+    }
     if (engine.decodeThread.joinable()) engine.decodeThread.join();
     WriteStats();
-    WriteTrace();
-    Log("Finished with result %d: received %d, decoded %d, rendered %d", result, engine.framesReceived.load(),
+    engine.recording.reset();  // writes what is left
+    Log("Finished with result %d (%s): received %d, decoded %d, rendered %d", result, gbeam::EndedByName(engine.endedBy), engine.framesReceived.load(),
         engine.framesDecoded.load(), engine.framesRendered);
 
     {
@@ -1524,6 +2154,7 @@ extern "C" GB_API int gb_run(const GbStartParams* params) {
     engine.overlayPrimary.Reset(); engine.overlaySecondary.Reset(); engine.overlayAccent.Reset();
     engine.overlayGood.Reset(); engine.overlayWarn.Reset(); engine.overlayBad.Reset();
     engine.overlayCaption.Reset(); engine.overlayBody.Reset(); engine.overlayTitle.Reset();
+    engine.noticeTitle.Reset(); engine.noticeBody.Reset(); engine.noticeButton.Reset();
     if (engine.d2d) engine.d2d->SetTarget(nullptr);
     engine.d2dTarget.Reset();
     engine.d2d.Reset();

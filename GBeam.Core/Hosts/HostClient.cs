@@ -5,6 +5,12 @@ using GBeam.Core.Engine;
 
 namespace GBeam.Core.Hosts;
 
+/// <summary>The host answered, and said no.</summary>
+public sealed class HostException(int status, string message) : InvalidOperationException($"The host answered {status}: {message}")
+{
+    public int Status { get; } = status;
+}
+
 /// <summary>
 /// The host's HTTP API (the part of the GameStream protocol that is not in moonlight-common-c):
 /// server info, app list, box art, launch, resume and quit.
@@ -15,16 +21,20 @@ public sealed class HostClient : IDisposable
     private const string UniqueId = "0123456789ABCDEF";
 
     private readonly SavedHost _host;
+    private readonly X509Certificate2 _certificate;
     private readonly HttpClient _http;
     private int _httpsPort;
 
-    public HostClient(SavedHost host, X509Certificate2 clientCertificate)
+    public HostClient(SavedHost host, X509Certificate2 clientCertificate) : this(host, clientCertificate, TimeSpan.FromSeconds(3)) { }
+
+    private HostClient(SavedHost host, X509Certificate2 clientCertificate, TimeSpan connectTimeout)
     {
         _host = host;
+        _certificate = clientCertificate;
         X509Certificate2? pinned = host.IsPaired ? X509Certificate2.CreateFromPem(host.ServerCertificatePem) : null;
         var handler = new SocketsHttpHandler
         {
-            ConnectTimeout = TimeSpan.FromSeconds(3),
+            ConnectTimeout = connectTimeout,
             SslOptions = new SslClientAuthenticationOptions
             {
                 // The host closes the connection after each reply and answers a resumed TLS
@@ -40,6 +50,9 @@ public sealed class HostClient : IDisposable
         };
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(120) };
     }
+
+    /// <summary>Another client for the same host, with its own time to connect.</summary>
+    internal HostClient WithConnectTimeout(TimeSpan connectTimeout) => new(_host, _certificate, connectTimeout);
 
     public async Task<ServerInfo> GetServerInfoAsync(CancellationToken cancel = default)
     {
@@ -83,7 +96,8 @@ public sealed class HostClient : IDisposable
     }
 
     /// <summary>Starts (or resumes) an app and returns the RTSP session URL, if the host gave one.</summary>
-    public async Task<string?> StartAsync(bool resume, int appId, int width, int height, int fps, byte[] riKey, int riKeyId)
+    public async Task<string?> StartAsync(bool resume, int appId, int width, int height, int fps, byte[] riKey, int riKeyId,
+        CancellationToken cancel = default)
     {
         const int stereo = (0x3 << 16) | 2;  // surroundAudioInfo for 2 channels, front left + right
         string query =
@@ -91,8 +105,8 @@ public sealed class HostClient : IDisposable
             $"&rikey={Convert.ToHexString(riKey).ToLowerInvariant()}&rikeyid={riKeyId}" +
             $"&localAudioPlayMode=0&surroundAudioInfo={stereo}" +
             "&remoteControllersBitmap=1&gcmap=1&gcpersist=0" +
-            EngineNative.LaunchQuery();
-        XElement root = await GetAsync($"{HttpsBase()}/{(resume ? "resume" : "launch")}?{query}", default);
+            StreamRunner.Engine.LaunchQuery();
+        XElement root = await GetAsync($"{HttpsBase()}/{(resume ? "resume" : "launch")}?{query}", cancel);
 
         string session = (string?)root.Element(resume ? "resume" : "gamesession") ?? "0";
         if (session == "0") throw new InvalidOperationException("The host did not start the session.");
@@ -114,7 +128,7 @@ public sealed class HostClient : IDisposable
         if (status != 200)
         {
             string message = (string?)root.Attribute("status_message") ?? "no message";
-            throw new InvalidOperationException($"The host answered {status}: {message}");
+            throw new HostException(status, message);
         }
         return root;
     }

@@ -20,7 +20,7 @@ public sealed partial class StreamPage : Page
         FullscreenSwitch.IsOn = o.Fullscreen;
         RecordingSwitch.IsOn = o.SaveRecording;
 
-        var (width, height, hz) = StreamRunner.GetDisplayMode();
+        var (width, height, hz) = Displays.ModeAt(App.WindowCenter());
         DisplayText.Text = Loc.GetFormat("StreamSubtitle", width, height, hz);
         _loading = false;
     }
@@ -43,12 +43,8 @@ public sealed partial class StreamPage : Page
         Store();
     }
 
-    private void OpenRecordings_Click(object sender, RoutedEventArgs e)
-    {
-        string folder = Path.Combine(HostService.Instance.DataFolder, "sessions");
-        Directory.CreateDirectory(folder);
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
-    }
+    private void OpenRecordings_Click(object sender, RoutedEventArgs e) =>
+        AppInfo.OpenFolder(Path.Combine(HostService.Instance.DataFolder, "sessions"));
 
     private void Store()
     {

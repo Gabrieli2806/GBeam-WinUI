@@ -11,4 +11,7 @@
         <RootNamespace>GBeam.Core</RootNamespace>
         <AssemblyName>GBeam.Core</AssemblyName>
     </PropertyGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="GBeam.Tests" />
+    </ItemGroup>
 </Project>

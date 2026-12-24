@@ -17,6 +17,8 @@ internal static unsafe class EngineNative
         public nint DumpPrefix;
         public nint Title;
         public nint TracePath;
+        public nint Texts;
+        public nint Resume;
         public int ServerCodecModeSupport;
         public int Width;
         public int Height;
@@ -36,11 +38,28 @@ internal static unsafe class EngineNative
         public fixed byte RiKey[16];
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Session
+    {
+        public fixed byte RtspSessionUrl[256];
+        public fixed byte RiKey[16];
+        public int RiKeyId;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate int ResumeCallback(Session* session);
+
     [DllImport("gbeam_engine", CallingConvention = CallingConvention.Cdecl)]
     public static extern int gb_run(StartParams* parameters);
 
     [DllImport("gbeam_engine", CallingConvention = CallingConvention.Cdecl)]
-    public static extern void gb_stop();
+    public static extern void gb_prepare();
+
+    [DllImport("gbeam_engine", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int gb_decoder_support();
+
+    [DllImport("gbeam_engine", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void gb_stop(int endedBy);
 
     [DllImport("gbeam_engine", CallingConvention = CallingConvention.Cdecl)]
     public static extern int gb_get_stats(out LiveStats stats);

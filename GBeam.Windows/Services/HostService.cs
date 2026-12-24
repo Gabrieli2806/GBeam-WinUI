@@ -15,30 +15,48 @@ public sealed class HostService
     /// <summary>%LOCALAPPDATA%\GBeam, created by AppInfo.Initialize; identity.json and the stream sessions live here.</summary>
     public string DataFolder => AppInfo.DataFolder;
 
-    private string IdentityPath => Path.Combine(DataFolder, "identity.json");
+    private IdentityStore? _identityStore;
+
+    private IdentityStore Identity => _identityStore ??=
+        new IdentityStore(Path.Combine(DataFolder, "identity.json"), ReadMoonlightIdentity, AppLog.Write);
 
     public List<SavedHost> Hosts => SettingsService.Instance.Settings.Hosts;
 
-    public bool HasIdentity => ClientIdentity.Load(IdentityPath) is not null;
+    /// <summary>What is wrong with this PC's identity, for the Computers page to say.</summary>
+    public IdentityProblem IdentityProblem => Identity.Problem;
 
-    /// <summary>Runs once per launch: takes Moonlight's identity and hosts if we have none yet.</summary>
+    /// <summary>
+    /// Runs once per launch. A PC without an identity takes Moonlight's, or gets one of its own; one that
+    /// is there but cannot be read is left alone and tried again when it is needed.
+    /// </summary>
     public void Initialize()
     {
-        if (!HasIdentity || Hosts.Count == 0) ImportFromMoonlight();
-        // A PC without Moonlight gets an identity of its own; its hosts are paired from here.
-        if (!HasIdentity)
+        Identity.Get();
+        if (Identity.Created || Hosts.Count == 0) ImportFromMoonlight();
+    }
+
+    private static ClientIdentity? ReadMoonlightIdentity()
+    {
+        try
         {
-            ClientIdentity.Create().Save(IdentityPath);
-            _certificate = null;
+            return ClientIdentity.ReadFromMoonlight();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"Moonlight identity not read: {ex.GetType().Name}");
+            return null;
         }
     }
+
+    private string IdentityError() =>
+        Loc.Get(IdentityProblem == IdentityProblem.Unavailable ? "IdentityUnavailable" : "ErrorNoIdentity");
 
     /// <summary>Adds a computer by address ("192.168.1.20" or "192.168.1.20:47989") after asking it who it is.</summary>
     public async Task<SavedHost> AddAsync(string address)
     {
         string[] parts = address.Trim().Split(':');
         var host = new SavedHost { Address = parts[0], HttpPort = parts.Length > 1 && int.TryParse(parts[1], out int port) ? port : 47989 };
-        using HostClient client = CreateClient(host) ?? throw new InvalidOperationException(Loc.Get("ErrorNoIdentity"));
+        using HostClient client = CreateClient(host) ?? throw new InvalidOperationException(IdentityError());
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         ServerInfo info = await client.GetServerInfoAsync(timeout.Token);
         host.Name = info.HostName;
@@ -66,7 +84,7 @@ public sealed class HostService
     /// <summary>Runs the PIN pairing with a computer and, if it works, remembers its certificate.</summary>
     public async Task<PairResult> PairAsync(SavedHost host, string pin, CancellationToken cancel)
     {
-        ClientIdentity identity = ClientIdentity.Load(IdentityPath) ?? throw new InvalidOperationException(Loc.Get("ErrorNoIdentity"));
+        ClientIdentity identity = Identity.Get() ?? throw new InvalidOperationException(IdentityError());
         ServerInfo info;
         using (HostClient client = CreateClient(host)!)
         {
@@ -84,37 +102,12 @@ public sealed class HostService
         return result;
     }
 
-    /// <summary>Copies Moonlight's identity (if we have none) and any host we do not know. Returns how many hosts were added or updated.</summary>
+    /// <summary>Takes Moonlight's computers: new ones, new pairings and new addresses. Returns how many were added or updated.</summary>
     public int ImportFromMoonlight()
     {
         try
         {
-            if (!HasIdentity)
-            {
-                ClientIdentity? identity = ClientIdentity.ReadFromMoonlight();
-                if (identity is null) return 0;
-                identity.Save(IdentityPath);
-                _certificate = null;
-            }
-
-            int changed = 0;
-            foreach (SavedHost imported in ClientIdentity.ReadHostsFromMoonlight())
-            {
-                SavedHost? known = Hosts.FirstOrDefault(h =>
-                    (h.Uuid.Length > 0 && h.Uuid == imported.Uuid) || h.Name.Equals(imported.Name, StringComparison.OrdinalIgnoreCase));
-                if (known is null)
-                {
-                    Hosts.Add(imported);
-                    changed++;
-                }
-                else if (!known.IsPaired && imported.IsPaired)
-                {
-                    known.ServerCertificatePem = imported.ServerCertificatePem;
-                    known.Address = imported.Address;
-                    known.HttpPort = imported.HttpPort;
-                    changed++;
-                }
-            }
+            int changed = HostImport.Merge(Hosts, ClientIdentity.ReadHostsFromMoonlight());
             if (changed > 0) SettingsService.Instance.Save();
             return changed;
         }
@@ -131,10 +124,10 @@ public sealed class HostService
         SettingsService.Instance.Save();
     }
 
-    /// <summary>A client for the host's HTTP API, or null when this PC has no identity yet.</summary>
+    /// <summary>A client for the host's HTTP API, or null when this PC's identity cannot be read.</summary>
     public HostClient? CreateClient(SavedHost host)
     {
-        _certificate ??= ClientIdentity.Load(IdentityPath)?.ToCertificate();
+        _certificate ??= Identity.Get()?.ToCertificate();
         return _certificate is null ? null : new HostClient(host, _certificate);
     }
 }

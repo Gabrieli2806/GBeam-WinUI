@@ -46,7 +46,8 @@ public sealed class HostRow : INotifyPropertyChanged
             using HostClient? client = HostService.Instance.CreateClient(Host);
             if (client is null)
             {
-                Set(Loc.Get("HostNoIdentity"), Offline, false, false);
+                Set(Loc.Get(HostService.Instance.IdentityProblem == IdentityProblem.Unavailable ? "HostIdentityUnavailable" : "HostNoIdentity"),
+                    Offline, false, false);
                 return;
             }
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
@@ -85,9 +86,19 @@ public sealed partial class HostsPage : Page
         {
             Rebuild();
             _timer.Start();
+            ShowIdentityProblem();
             await RefreshAllAsync();
         };
         Unloaded += (_, _) => _timer.Stop();
+    }
+
+    private void ShowIdentityProblem()
+    {
+        switch (HostService.Instance.IdentityProblem)
+        {
+            case IdentityProblem.Unavailable: ShowNotice(InfoBarSeverity.Error, Loc.Get("IdentityUnavailable")); break;
+            case IdentityProblem.Replaced: ShowNotice(InfoBarSeverity.Warning, Loc.Get("IdentityReplaced")); break;
+        }
     }
 
     private void Rebuild()

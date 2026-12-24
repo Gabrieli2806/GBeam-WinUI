@@ -20,6 +20,9 @@
   <data name="HostOffline" xml:space="preserve"><value>Offline</value></data>
   <data name="HostNotPaired" xml:space="preserve"><value>Not paired</value></data>
   <data name="HostNoIdentity" xml:space="preserve"><value>Import needed</value></data>
+  <data name="HostIdentityUnavailable" xml:space="preserve"><value>Identity not read</value></data>
+  <data name="IdentityUnavailable" xml:space="preserve"><value>This PC's identity file could not be read or saved, so it was left as it is and your pairings are safe. Another program may be using it. GBeam keeps trying.</value></data>
+  <data name="IdentityReplaced" xml:space="preserve"><value>This PC's identity file was damaged. A copy was kept next to it and a new one was made: some computers may need pairing again.</value></data>
   <data name="HostOpen" xml:space="preserve"><value>Open</value></data>
   <data name="HostRemove" xml:space="preserve"><value>Remove</value></data>
   <data name="ErrorNoIdentity" xml:space="preserve"><value>This PC has no identity.</value></data>
@@ -43,7 +46,7 @@
   <data name="PairFailed" xml:space="preserve"><value>Pairing did not finish: {0}</value></data>
   <data name="RecordingSection.Text" xml:space="preserve"><value>SESSION RECORDINGS</value></data>
   <data name="RecordingTitle.Text" xml:space="preserve"><value>Save every session</value></data>
-  <data name="RecordingDesc.Text" xml:space="preserve"><value>Keeps a folder per stream with its log, a summary and one line per frame (timings only, never the picture or what you type), to find out afterwards where a stutter came from.</value></data>
+  <data name="RecordingDesc.Text" xml:space="preserve"><value>Keeps a folder per stream with its log, a summary and one line per frame (timings only, never the picture or what you type), to find out afterwards where a stutter came from. Beyond 2 GB, the oldest are deleted.</value></data>
   <data name="RecordingOpen.Content" xml:space="preserve"><value>Open folder</value></data>
   <data name="ReportFolder.Content" xml:space="preserve"><value>Open this session's recording</value></data>
   <data name="HostTitleLabel.Text" xml:space="preserve"><value>Computer</value></data>
@@ -80,7 +83,31 @@
   <data name="ReportNoVideo" xml:space="preserve"><value>It ended before showing a picture (code {0}).</value></data>
   <data name="AdviceNoTraffic" xml:space="preserve"><value>The other computer accepted the session but sent no video. This happens when a stream starts right after another ended; wait a few seconds and try again. If it keeps happening, a firewall is blocking UDP 47998 to 48010.</value></data>
   <data name="AdviceStartFailed" xml:space="preserve"><value>The connection could not be set up. Check that the other computer is on and that the video format you chose is one it has.</value></data>
-  <data name="AdviceLog" xml:space="preserve"><value>Details: {0}</value></data>
+  <data name="AdviceNoDecoder" xml:space="preserve"><value>This PC cannot decode this video format on its graphics card. Choose Automatic or H.264 in Streaming, or install the format's video extension from the Microsoft Store.</value></data>
+  <data name="AdviceGpuLost" xml:space="preserve"><value>This PC's graphics card stopped responding or its driver restarted, so the stream was ended. The game is still open on the other computer: start it again to go on.</value></data>
+  <data name="AdviceAppGone" xml:space="preserve"><value>The connection was cut, and when it came back the game was no longer open on the other computer.</value></data>
+  <data name="AdviceReconnected" xml:space="preserve"><value>The connection was cut {0} times and came back.</value></data>
+  <data name="AdviceReconnected_One" xml:space="preserve"><value>The connection was cut once and came back.</value></data>
+  <data name="FailedAddress" xml:space="preserve"><value>The other computer could not be found at its address. Check that it is on and that the address has not changed.</value></data>
+  <data name="FailedHandshake" xml:space="preserve"><value>The other computer did not agree on the stream. Its streaming service may still be starting, or a firewall there is blocking TCP port {0}.</value></data>
+  <data name="FailedControl" xml:space="preserve"><value>The control connection got no answer. A firewall on the other computer is probably blocking UDP port {0}.</value></data>
+  <data name="FailedVideo" xml:space="preserve"><value>This PC could not start receiving video (UDP port {0}).</value></data>
+  <data name="FailedAudio" xml:space="preserve"><value>This PC could not start receiving sound (UDP port {0}). Turning off the sound in Streaming avoids this step.</value></data>
+  <data name="OverlaySteady" xml:space="preserve"><value>Steady</value></data>
+  <data name="OverlayBelowTarget" xml:space="preserve"><value>Below target</value></data>
+  <data name="OverlayPoor" xml:space="preserve"><value>Poor connection</value></data>
+  <data name="OverlayNoSignal" xml:space="preserve"><value>No signal</value></data>
+  <data name="OverlayReconnecting" xml:space="preserve"><value>The connection was cut</value></data>
+  <data name="OverlayReconnectingBody" xml:space="preserve"><value>Reconnecting to the other computer…</value></data>
+  <data name="OverlayCut" xml:space="preserve"><value>Connection lost</value></data>
+  <data name="OverlayCutBody" xml:space="preserve"><value>The game may still be open on the other computer. Check the network and try again.</value></data>
+  <data name="OverlayRetry" xml:space="preserve"><value>Try again</value></data>
+  <data name="OverlayEnd" xml:space="preserve"><value>End stream</value></data>
+  <data name="LiveReconnecting" xml:space="preserve"><value>The connection was cut. Reconnecting…</value></data>
+  <data name="LiveCut" xml:space="preserve"><value>Connection lost. Try again or end the stream in its window.</value></data>
+  <data name="ReportOpenLog" xml:space="preserve"><value>Open the log folder</value></data>
+  <data name="LiveEnding" xml:space="preserve"><value>Ending {0}…</value></data>
+  <data name="ErrorNoDecoder" xml:space="preserve"><value>This PC cannot decode {0} on its graphics card. Choose Automatic in Streaming, or install the {0} video extension from the Microsoft Store.</value></data>
   <data name="AdviceEndedWithError" xml:space="preserve"><value>The stream was cut off (code {0}).</value></data>
   <data name="AdviceNetwork" xml:space="preserve"><value>The network lost {0} frames. On a cable that points to a bad cable, port or switch; on Wi-Fi, to interference.</value></data>
   <data name="AdviceHostFps" xml:space="preserve"><value>The other computer sent {0} of {1} frames per second. The network and this PC kept up: the game there is not reaching that rate. Lower its graphics settings, or pick a frame rate it can hold. (On a still desktop this is normal: only what changes is sent.)</value></data>
@@ -99,7 +126,7 @@
   <data name="BitrateTitle.Text" xml:space="preserve"><value>Bitrate</value></data>
   <data name="BitrateDesc.Text" xml:space="preserve"><value>More is sharper in motion. On a wired network 30 to 80 Mbps is comfortable.</value></data>
   <data name="CodecTitle.Text" xml:space="preserve"><value>Video format</value></data>
-  <data name="CodecDesc.Text" xml:space="preserve"><value>Automatic picks HEVC when the other computer has it, and H.264 otherwise.</value></data>
+  <data name="CodecDesc.Text" xml:space="preserve"><value>Automatic picks HEVC when both computers can use it, and H.264 otherwise.</value></data>
   <data name="CodecAuto.Content" xml:space="preserve"><value>Automatic</value></data>
   <data name="VsrTitle.Text" xml:space="preserve"><value>NVIDIA RTX Video Super Resolution</value></data>
   <data name="VsrDesc.Text" xml:space="preserve"><value>Sharpens a stream smaller than this display. Needs an RTX card here and Super Resolution turned on in the NVIDIA app; the driver decides which programs get it.</value></data>

@@ -1,5 +1,4 @@
-﻿using System.Runtime.InteropServices;
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text.Json;
 using GBeam.Core.Hosts;
 
@@ -20,7 +19,15 @@ public sealed class SessionReport
     public double RenderedFps { get; init; }
     public int FramesLostNetwork { get; init; }
     public int FramesSkipped { get; init; }
-    public int FailedStage { get; init; }
+    /// <summary>The step of the connection that failed, if it never got to stream.</summary>
+    public ConnectStage FailedStage { get; init; }
+
+    /// <summary>Who ended it, as the engine names it: shortcut, window, app-button, host, connection-lost…</summary>
+    public string EndedBy { get; init; } = "";
+
+    /// <summary>How many times it came back after a cut.</summary>
+    public int Reconnections { get; init; }
+
     public double HostMs { get; init; }
     public double DecodeMs { get; init; }
     public double ClientMs { get; init; }
@@ -38,140 +45,146 @@ public sealed class SessionReport
 /// <summary>Starts an app on a host and runs the native engine until the stream ends.</summary>
 public static class StreamRunner
 {
-    public static bool IsRunning { get; private set; }
+    private static CancellationTokenSource? _stop;
+    private static long _lastEnd;
 
-    /// <summary>Asks the running stream to end (the same as its quit shortcut).</summary>
-    public static void Stop()
+    internal static IStreamEngine Engine { get; set; } = new NativeStreamEngine();
+
+    /// <summary>Gets one line per event for the app's log, without addresses or titles.</summary>
+    public static Action<string>? Log { get; set; }
+
+    /// <summary>Puts the engine's words in the user's language; English without it.</summary>
+    public static Func<UiText, string> Translate { get; set; } = text => text.English;
+
+    public static bool IsRunning => _stop is not null;
+
+    /// <summary>
+    /// Asks the running stream to end (the same as its quit shortcut), at any point: while the host is
+    /// answering, while connecting or while streaming. An app the host already started stays open there.
+    /// </summary>
+    public static void Stop(StopReason reason = StopReason.Button)
     {
-        if (IsRunning) EngineNative.gb_stop();
+        if (_stop is not { } stop) return;
+        stop.Cancel();
+        Engine.Stop(reason);
     }
 
+    /// <summary>The live numbers; <see cref="LiveStats.State"/> also says when it is reconnecting.</summary>
     public static bool TryGetStats(out LiveStats stats)
     {
         stats = default;
-        return IsRunning && EngineNative.gb_get_stats(out stats) == 1 && stats.State == 2;
+        return IsRunning && Engine.TryGetStats(out stats) && stats.State >= 2;
     }
 
     /// <param name="monitorPoint">Any point of the monitor the stream should cover.</param>
+    /// <returns>How it went; <see cref="StreamResult.Cancelled"/> when it was stopped before it connected.</returns>
+    /// <exception cref="NoDecoderException">This PC cannot decode the chosen format.</exception>
     public static async Task<SessionReport> RunAsync(
-        HostClient client, SavedHost host, ServerInfo info, HostApp app, StreamOptions options,
-        (int X, int Y) monitorPoint, string dataFolder)
+        HostClient client, SavedHost host, HostApp app, StreamOptions options, (int X, int Y) monitorPoint, string dataFolder)
     {
         if (IsRunning) throw new InvalidOperationException("A stream is already running.");
-        IsRunning = true;
+        using var stop = new CancellationTokenSource();
+        Engine.Prepare();
+        _stop = stop;
         try
         {
-            var (displayWidth, displayHeight, displayHz) = GetDisplayMode();
-            int width = options.Width > 0 ? options.Width : displayWidth;
-            int height = options.Height > 0 ? options.Height : displayHeight;
-            int fps = options.Fps > 0 ? options.Fps : displayHz;
-
-            bool hostHevc = (info.CodecModeSupport & EngineNative.HostHevc) != 0;
-            bool hostAv1 = (info.CodecModeSupport & EngineNative.HostAv1) != 0;
-            int formats = options.Codec switch
-            {
-                "h264" => EngineNative.FormatH264,
-                "hevc" when hostHevc => EngineNative.FormatHevc,
-                "av1" when hostAv1 => EngineNative.FormatAv1,
-                // Auto: HEVC where the host has it (same quality at a lower bitrate), else H.264.
-                _ => hostHevc ? EngineNative.FormatHevc : EngineNative.FormatH264,
-            };
-
-            byte[] riKey = RandomNumberGenerator.GetBytes(16);
-            int riKeyId = RandomNumberGenerator.GetInt32(int.MaxValue);
-            bool resume = info.CurrentGame == app.Id;
-            string? sessionUrl = await client.StartAsync(resume, app.Id, width, height, fps, riKey, riKeyId);
-
-            // A saved session gets a folder of its own, with a line per frame; otherwise only the
-            // last stream's log and summary are kept.
-            string folder = dataFolder;
-            string? tracePath = null;
-            if (options.SaveRecording)
-            {
-                string safeTitle = string.Concat(app.Title.Select(c => char.IsLetterOrDigit(c) ? c : '-'));
-                folder = Path.Combine(dataFolder, "sessions", $"{DateTime.Now:yyyyMMdd-HHmmss}-{safeTitle}");
-                tracePath = Path.Combine(folder, "frames.csv");
-            }
-            Directory.CreateDirectory(folder);
-            string logPath = Path.Combine(folder, options.SaveRecording ? "stream.log" : "last-stream.log");
-            string statsPath = Path.Combine(folder, options.SaveRecording ? "summary.json" : "last-stream.json");
-            try { File.Delete(statsPath); } catch (IOException) { }
-
-            // The engine owns a window and its message loop, so it gets a thread of its own.
-            var done = new TaskCompletionSource<int>();
-            var thread = new Thread(() =>
-            {
-                try
-                {
-                    done.SetResult(RunEngine(host.Address, info, sessionUrl, logPath, statsPath, tracePath, $"GBeam - {app.Title}",
-                        width, height, fps, formats, riKey, riKeyId, options, monitorPoint));
-                }
-                catch (Exception ex)
-                {
-                    done.SetException(ex);
-                }
-            })
-            { IsBackground = true, Name = "GBeam stream" };
-            thread.Start();
-            int result = await done.Task;
-
-            return ReadReport(result, app.Title, statsPath, logPath, options.SaveRecording ? folder : null);
+            SessionReport report = await RunAsync(client, host, app, options, monitorPoint, dataFolder, stop.Token);
+            _lastEnd = Environment.TickCount64;
+            Log?.Invoke($"Stream ended by {report.EndedBy}: result {report.Result}, {report.Seconds:0} s, " +
+                        $"{report.Reconnections} reconnection(s){(report.FailedStage == ConnectStage.None ? "" : $", failed at {report.FailedStage}")}.");
+            return report;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            Log?.Invoke("Stream stopped before it connected.");
+            return new SessionReport { Result = StreamResult.Cancelled, AppTitle = app.Title };
         }
         finally
         {
-            IsRunning = false;
+            _stop = null;
         }
     }
 
-    private static unsafe int RunEngine(
-        string address, ServerInfo info, string? sessionUrl, string logPath, string statsPath, string? tracePath, string title,
-        int width, int height, int fps, int formats, byte[] riKey, int riKeyId, StreamOptions options, (int X, int Y) monitorPoint)
+    private static async Task<SessionReport> RunAsync(
+        HostClient client, SavedHost host, HostApp app, StreamOptions options, (int X, int Y) monitorPoint, string dataFolder,
+        CancellationToken stop)
     {
-        var parameters = new EngineNative.StartParams
-        {
-            Address = Marshal.StringToCoTaskMemUTF8(address),
-            AppVersion = Marshal.StringToCoTaskMemUTF8(info.AppVersion),
-            GfeVersion = info.GfeVersion is null ? 0 : Marshal.StringToCoTaskMemUTF8(info.GfeVersion),
-            RtspSessionUrl = sessionUrl is null ? 0 : Marshal.StringToCoTaskMemUTF8(sessionUrl),
-            LogPath = Marshal.StringToCoTaskMemUni(logPath),
-            StatsPath = Marshal.StringToCoTaskMemUni(statsPath),
-            DumpPrefix = options.MeasureDumpPrefix is null ? 0 : Marshal.StringToCoTaskMemUni(options.MeasureDumpPrefix),
-            Title = Marshal.StringToCoTaskMemUni(title),
-            TracePath = tracePath is null ? 0 : Marshal.StringToCoTaskMemUni(tracePath),
-            ServerCodecModeSupport = info.CodecModeSupport,
-            Width = width,
-            Height = height,
-            Fps = fps,
-            BitrateKbps = options.BitrateKbps,
-            VideoFormats = formats,
-            RiKeyId = riKeyId,
-            Vsr = options.SuperResolution ? 1 : 0,
-            PresentMode = options.PresentMode == "vsync" ? 1 : 0,
-            Fullscreen = options.Fullscreen ? 1 : 0,
-            DurationSec = options.MeasureSeconds,
-            DumpAfterSec = Math.Max(2, options.MeasureSeconds / 2),
-            Audio = options.Audio ? 1 : 0,
-            ShowOverlay = options.ShowStats ? 1 : 0,
-            MonitorX = monitorPoint.X,
-            MonitorY = monitorPoint.Y,
-        };
-        for (int i = 0; i < 16; i++) parameters.RiKey[i] = riKey[i];
+        DisplayMode display = Displays.ModeAt(monitorPoint);
+        int width = options.Width > 0 ? options.Width : display.Width;
+        int height = options.Height > 0 ? options.Height : display.Height;
+        int fps = options.Fps > 0 ? options.Fps : display.RefreshHz;
 
+        ServerInfo info = await client.GetServerInfoAsync(stop);
+        // Asked each time: the user may have just installed the missing decoder.
+        int decoders = await Task.Run(Engine.DecoderSupport, stop);
+        int formats = CodecChoice.Pick(options.Codec, info.CodecModeSupport, decoders);
+
+        byte[] riKey = RandomNumberGenerator.GetBytes(16);
+        int riKeyId = RandomNumberGenerator.GetInt32(int.MaxValue);
+        bool resume = info.CurrentGame == app.Id;
+        // A stream that starts right after another sometimes gets no picture (-100), and the reason is not known:
+        // these are the facts to look at when it happens.
+        Log?.Invoke($"Stream starting: {(resume ? "resume" : "launch")}, host {info.State}, " +
+                    (_lastEnd == 0 ? "first of this run." : $"{(Environment.TickCount64 - _lastEnd) / 1000.0:0.0} s after the last one ended."));
+        string? sessionUrl = await client.StartAsync(resume, app.Id, width, height, fps, riKey, riKeyId, stop);
+        stop.ThrowIfCancellationRequested();
+
+        // A saved session gets a folder of its own, with a line per frame; otherwise only the
+        // last stream's log and summary are kept.
+        string folder = dataFolder;
+        string? tracePath = null;
+        if (options.SaveRecording)
+        {
+            folder = Path.Combine(dataFolder, "sessions", SessionFolders.NameFor(DateTime.Now, app.Title));
+            tracePath = Path.Combine(folder, "frames.csv");
+        }
+        Directory.CreateDirectory(folder);
+        string logPath = Path.Combine(folder, options.SaveRecording ? "stream.log" : "last-stream.log");
+        string statsPath = Path.Combine(folder, options.SaveRecording ? "summary.json" : "last-stream.json");
+        try { File.Delete(statsPath); } catch (IOException) { }
+
+        using var resumer = new HostResumer(client.WithConnectTimeout(HostResumer.ConnectTimeout), app.Id, RunningAppAsync(client),
+            width, height, fps, Log);
+        var request = new EngineRequest(host.Address, info.AppVersion, info.GfeVersion, sessionUrl, logPath, statsPath, tracePath,
+            $"GBeam - {app.Title}", info.CodecModeSupport, width, height, fps, formats, riKey, riKeyId, options, monitorPoint,
+            [.. EngineTexts.All.Select(Translate)], resumer);
+
+        // The engine owns a window and its message loop, so it gets a thread of its own.
+        var done = new TaskCompletionSource<int>();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                done.SetResult(Engine.Run(request));
+            }
+            catch (Exception ex)
+            {
+                done.SetException(ex);
+            }
+        })
+        { IsBackground = true, Name = "GBeam stream" };
+        thread.Start();
+        int result = await done.Task;
+        if (options.SaveRecording)
+        {
+            int deleted = await Task.Run(() => SessionFolders.Trim(Path.Combine(dataFolder, "sessions")));
+            if (deleted > 0) Log?.Invoke($"Session recordings: the {deleted} oldest deleted, over {SessionFolders.MaxBytes >> 30} GB.");
+        }
+
+        return ReadReport(result, app.Title, statsPath, logPath, options.SaveRecording ? folder : null);
+    }
+
+    /// <summary>What the host says it is running. Not waited for: only a cut needs it.</summary>
+    private static async Task<int> RunningAppAsync(HostClient client)
+    {
         try
         {
-            return EngineNative.gb_run(&parameters);
+            return (await client.GetServerInfoAsync()).CurrentGame;
         }
-        finally
+        catch (Exception ex)
         {
-            Marshal.FreeCoTaskMem(parameters.Address);
-            Marshal.FreeCoTaskMem(parameters.AppVersion);
-            Marshal.FreeCoTaskMem(parameters.GfeVersion);
-            Marshal.FreeCoTaskMem(parameters.RtspSessionUrl);
-            Marshal.FreeCoTaskMem(parameters.LogPath);
-            Marshal.FreeCoTaskMem(parameters.StatsPath);
-            Marshal.FreeCoTaskMem(parameters.Title);
-            Marshal.FreeCoTaskMem(parameters.DumpPrefix);
-            Marshal.FreeCoTaskMem(parameters.TracePath);
+            Log?.Invoke($"Running app not read: {ex.GetType().Name}");
+            return 0;
         }
     }
 
@@ -195,7 +208,9 @@ public static class StreamRunner
                 RenderedFps = root.GetProperty("renderedFps").GetDouble(),
                 FramesLostNetwork = root.GetProperty("framesLostNetwork").GetInt32(),
                 FramesSkipped = root.GetProperty("framesSkippedByRenderer").GetInt32(),
-                FailedStage = root.GetProperty("failedStage").GetInt32(),
+                FailedStage = ConnectStages.From(root.GetProperty("failedStage").GetInt32()),
+                EndedBy = root.GetProperty("endedBy").GetString() ?? "",
+                Reconnections = root.GetProperty("reconnections").GetInt32(),
                 HostMs = Series("hostProcessingMs", "avg"),
                 DecodeMs = Series("decodeMs", "avg"),
                 ClientMs = Series("clientTotalMs", "avg"),
@@ -212,29 +227,4 @@ public static class StreamRunner
             return new SessionReport { Result = result == 0 ? -1 : result, AppTitle = appTitle, LogPath = logPath, RecordingFolder = recordingFolder };
         }
     }
-
-    /// <summary>Size and refresh rate of the primary display, in real pixels.</summary>
-    public static (int Width, int Height, int RefreshHz) GetDisplayMode()
-    {
-        var mode = new DevMode { dmSize = (short)Marshal.SizeOf<DevMode>() };
-        if (EnumDisplaySettingsW(null, -1, ref mode) && mode.dmPelsWidth > 0)
-            return (mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency > 1 ? mode.dmDisplayFrequency : 60);
-        return (1920, 1080, 60);
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DevMode
-    {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
-        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
-        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
-        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
-        public short dmLogPixels;
-        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
-        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
-    }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern bool EnumDisplaySettingsW(string? deviceName, int modeNum, ref DevMode devMode);
 }

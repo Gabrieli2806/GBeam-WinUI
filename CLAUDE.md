@@ -32,7 +32,7 @@ Falta (por orden): emparejar desde la app (PIN/OTP) y añadir equipos a mano o p
 ## Comandos
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install-dev.ps1   # compila motor y app, firma, instala y abre (ya no sube la versión: instala AppVersion.N; Ajustes muestra «x.y.z (dev N)»)
+powershell -ExecutionPolicy Bypass -File install-dev.ps1   # compila motor y app, firma, instala y abre (instala AppVersion.N; Ajustes muestra «x.y.z (dev N)»)
 
 dotnet build GBeam.Windows\GBeam.Windows.csproj -c Debug -p:Platform=x64 -r win-x64 -p:GenerateAppxPackageOnBuild=false
 dotnet build GBeam.Cli\GBeam.Cli.csproj -c Release -p:Platform=x64

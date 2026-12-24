@@ -33,3 +33,11 @@ target_compile_options(gbeam_engine PRIVATE /W3 /permissive- /utf-8)
 target_link_libraries(gbeam_engine PRIVATE
     moonlight-common-c opus
     d3d11 dxgi dxguid d2d1 dwrite mfplat mf mfuuid ole32 windowscodecs user32 xinput ws2_32 winmm)
+
+# Built only when asked for (scripts\Test-Engine.ps1); the app never needs it.
+add_executable(gbeam_engine_tests EXCLUDE_FROM_ALL tests/engine_tests.cpp)
+target_compile_definitions(gbeam_engine_tests PRIVATE GBEAM_ENGINE_BUILD UNICODE _UNICODE)
+target_compile_options(gbeam_engine_tests PRIVATE /W3 /permissive- /utf-8)
+target_link_libraries(gbeam_engine_tests PRIVATE
+    moonlight-common-c opus
+    d3d11 dxgi dxguid d2d1 dwrite mfplat mf mfuuid ole32 windowscodecs user32 xinput ws2_32 winmm)

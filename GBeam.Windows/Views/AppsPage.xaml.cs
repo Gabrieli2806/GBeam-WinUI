@@ -49,17 +49,23 @@ public sealed partial class AppsPage : Page
     private HostClient? _client;
     private ServerInfo? _info;
     private bool _starting;
-    private string? _recordingFolder;
+    private string _reportFolder = "";
+    private SessionReport? _shownReport;
 
     public AppsPage()
     {
         InitializeComponent();
         _liveTimer.Tick += (_, _) => ShowLiveStats();
+        // The stream belongs to the app: this page only shows it, and picks it up again when it is reopened.
+        Loaded += (_, _) =>
+        {
+            StreamSession.Current.Changed += Session_Changed;
+            ShowSession();
+        };
         Unloaded += (_, _) =>
         {
+            StreamSession.Current.Changed -= Session_Changed;
             _liveTimer.Stop();
-            // A stream that is still open keeps using the client's settings only at its start,
-            // so it is safe to let the client go with the page.
             _client?.Dispose();
             _client = null;
         };
@@ -167,17 +173,12 @@ public sealed partial class AppsPage : Page
             }
 
             Notice.IsOpen = false;
-            ReportCard.Visibility = Visibility.Collapsed;
-            LiveTitle.Text = Loc.GetFormat("LiveStarting", tile.Title);
-            LiveTiles.ItemsSource = null;
-            LiveCard.Visibility = Visibility.Visible;
-            _liveTimer.Start();
-
-            SessionReport report = await StreamRunner.RunAsync(
-                _client, _host, _info, tile.App, SettingsService.Instance.Settings.Stream, App.WindowCenter(),
-                HostService.Instance.DataFolder);
-
-            ShowReport(report);
+            // The session gets a client of its own: this page's goes away with the page.
+            HostClient? client = HostService.Instance.CreateClient(_host);
+            if (client is null) return;
+            await StreamSession.Current.RunAsync(
+                client, _host, tile.App, SettingsService.Instance.Settings.Stream, App.WindowCenter(), HostService.Instance.DataFolder);
+            App.MainWindow?.BringToFront();
         }
         catch (Exception ex)
         {
@@ -186,10 +187,44 @@ public sealed partial class AppsPage : Page
         finally
         {
             _starting = false;
-            _liveTimer.Stop();
-            LiveCard.Visibility = Visibility.Collapsed;
-            App.MainWindow?.BringToFront();
-            await RefreshStateAsync();
+        }
+    }
+
+    private async void Session_Changed()
+    {
+        ShowSession();
+        if (!StreamSession.Current.IsActive) await RefreshStateAsync();
+    }
+
+    /// <summary>The running stream, whichever computer it is from, or how this computer's last one went.</summary>
+    private void ShowSession()
+    {
+        StreamSession session = StreamSession.Current;
+        LiveCard.Visibility = session.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        LiveStop.IsEnabled = !session.IsEnding;
+        if (session.IsActive)
+        {
+            ReportCard.Visibility = Visibility.Collapsed;
+            LiveTitle.Text = Loc.GetFormat(session.IsEnding ? "LiveEnding" : "LiveStarting", session.AppTitle);
+            LiveTiles.ItemsSource = null;
+            ShowLiveStats();
+            _liveTimer.Start();
+            return;
+        }
+
+        _liveTimer.Stop();
+        if (session.Host is null || session.Host != _host) return;
+        if (session.Report is { } report && report != _shownReport)
+        {
+            _shownReport = report;
+            ShowReport(report);
+        }
+        if (session.Error is { } error)
+        {
+            ShowNotice(InfoBarSeverity.Error, error is NoDecoderException missing
+                ? Loc.GetFormat("ErrorNoDecoder", missing.Codec)
+                : Loc.GetFormat("StreamFailed", error.Message));
+            session.Dismiss();
         }
     }
 
@@ -209,7 +244,13 @@ public sealed partial class AppsPage : Page
 
     private void ShowLiveStats()
     {
-        if (!StreamRunner.TryGetStats(out LiveStats s)) return;
+        if (StreamSession.Current.IsEnding || !StreamRunner.TryGetStats(out LiveStats s)) return;
+        if (s.State != 2)
+        {
+            LiveTitle.Text = Loc.Get(s.State == 3 ? "LiveReconnecting" : "LiveCut");
+            LiveTiles.ItemsSource = null;
+            return;
+        }
         LiveTitle.Text = Loc.GetFormat("LiveTitle", $"{s.Width}x{s.Height} {s.CodecName}");
         LiveTiles.ItemsSource = new List<Metric>
         {
@@ -228,15 +269,20 @@ public sealed partial class AppsPage : Page
     private void ShowReport(SessionReport r)
     {
         ReportAdvice.Children.Clear();
-        _recordingFolder = r.RecordingFolder;
-        ReportFolder.Visibility = r.RecordingFolder is null ? Visibility.Collapsed : Visibility.Visible;
+        _reportFolder = r.RecordingFolder ?? Path.GetDirectoryName(r.LogPath) ?? "";
+        ReportFolder.Content = Loc.Get(r.RecordingFolder is null ? "ReportOpenLog" : "ReportFolder.Content");
         ReportTitle.Text = Loc.GetFormat("ReportTitle", r.AppTitle);
         if (r.Seconds <= 0)
         {
             ReportSummary.Text = Loc.GetFormat("ReportNoVideo", r.Result);
             ReportTiles.ItemsSource = null;
-            AddAdvice(r.Result == -100 ? Loc.Get("AdviceNoTraffic") : Loc.Get("AdviceStartFailed"));
-            AddAdvice(Loc.GetFormat("AdviceLog", r.LogPath));
+            AddAdvice(r.Result switch
+            {
+                StreamResult.NoVideoTraffic => Loc.Get("AdviceNoTraffic"),
+                StreamResult.NoDecoder => Loc.Get("AdviceNoDecoder"),
+                StreamResult.GpuLost => Loc.Get("AdviceGpuLost"),
+                _ => FailedStageText(r.FailedStage),
+            });
             ReportCard.Visibility = Visibility.Visible;
             return;
         }
@@ -255,7 +301,17 @@ public sealed partial class AppsPage : Page
 
         double frameMs = 1000.0 / Math.Max(1, r.TargetFps);
         bool anything = false;
-        if (r.Result != 0) { AddAdvice(Loc.GetFormat("AdviceEndedWithError", r.Result)); anything = true; }
+        if (r.Result != 0)
+        {
+            AddAdvice(r.Result switch
+            {
+                StreamResult.GpuLost => Loc.Get("AdviceGpuLost"),
+                StreamResult.AppGone => Loc.Get("AdviceAppGone"),
+                _ => Loc.GetFormat("AdviceEndedWithError", r.Result),
+            });
+            anything = true;
+        }
+        if (r.Reconnections > 0) { AddAdvice(Loc.Plural("AdviceReconnected", r.Reconnections)); anything = true; }
         if (r.FramesLostNetwork > r.Seconds) { AddAdvice(Loc.GetFormat("AdviceNetwork", r.FramesLostNetwork)); anything = true; }
         if (r.Seconds > 10 && r.RenderedFps < r.TargetFps * 0.9)
         {
@@ -270,6 +326,21 @@ public sealed partial class AppsPage : Page
         if (r.ClientP99Ms > frameMs) { AddAdvice(Loc.GetFormat("AdviceClient", $"{r.ClientP99Ms:0}")); anything = true; }
         if (!anything) AddAdvice(Loc.Get("AdviceSmooth"));
         ReportCard.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>What to look at when the connection did not get past one of its steps.</summary>
+    private string FailedStageText(ConnectStage stage)
+    {
+        int port = ConnectStages.Port(stage, _host?.HttpPort ?? 0);
+        return stage switch
+        {
+            ConnectStage.Address => Loc.Get("FailedAddress"),
+            ConnectStage.Handshake => Loc.GetFormat("FailedHandshake", port),
+            ConnectStage.Control => Loc.GetFormat("FailedControl", port),
+            ConnectStage.Video => Loc.GetFormat("FailedVideo", port),
+            ConnectStage.Audio => Loc.GetFormat("FailedAudio", port),
+            _ => Loc.Get("AdviceStartFailed"),
+        };
     }
 
     private void AddAdvice(string text) =>
@@ -287,15 +358,15 @@ public sealed partial class AppsPage : Page
         Notice.IsOpen = true;
     }
 
-    private void ReportFolder_Click(object sender, RoutedEventArgs e)
+    private void ReportFolder_Click(object sender, RoutedEventArgs e) => AppInfo.OpenFolder(_reportFolder);
+
+    private void Stop_Click(object sender, RoutedEventArgs e) => StreamSession.Current.Stop();
+
+    private void CloseReport_Click(object sender, RoutedEventArgs e)
     {
-        if (_recordingFolder is null || !Directory.Exists(_recordingFolder)) return;
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{_recordingFolder}\"") { UseShellExecute = true });
+        StreamSession.Current.Dismiss();
+        ReportCard.Visibility = Visibility.Collapsed;
     }
-
-    private void Stop_Click(object sender, RoutedEventArgs e) => StreamRunner.Stop();
-
-    private void CloseReport_Click(object sender, RoutedEventArgs e) => ReportCard.Visibility = Visibility.Collapsed;
 
     private void Back_Click(object sender, RoutedEventArgs e) => MainPage.Current?.ShowHosts();
 

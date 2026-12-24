@@ -84,7 +84,7 @@ try
         SaveRecording = !options.ContainsKey("no-recording"),
     };
 
-    SessionReport report = await StreamRunner.RunAsync(client, host, info, app, stream, (0, 0), dataFolder);
+    SessionReport report = await StreamRunner.RunAsync(client, host, app, stream, (0, 0), dataFolder);
     if (!options.ContainsKey("keep")) await client.QuitAsync();
     Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
     string log = File.ReadAllText(report.LogPath);
