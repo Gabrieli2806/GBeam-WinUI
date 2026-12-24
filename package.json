@@ -7,6 +7,6 @@
     "icons": "node generate_icons.js"
   },
   "devDependencies": {
-    "sharp": "^0.33.0"
+    "sharp": "^0.35.6"
   }
 }
